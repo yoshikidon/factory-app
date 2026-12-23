@@ -45,8 +45,6 @@ async function api(path, opt = {}) {
       headers: {Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28",
         Accept: opt.raw ? "application/vnd.github.raw+json" : "application/vnd.github+json"}});
   } catch { throw new ApiError("GitHubにつながりません", 0); }
-  const exp = r.headers.get("github-authentication-token-expiration");
-  if (/^\d{4}-\d\d-\d\d/.test(exp || "")) store.set("tokenExp", exp.slice(0, 10));
   if (r.ok) return r;
   const body = await r.text().catch(() => "");
   if (r.status === 401) throw new ApiError("鍵が間違っているか、期限が切れています。GitHubで作り直し、設定に貼ってください", 401);
@@ -208,6 +206,7 @@ function when(iso) {
   const d = new Date(iso), n = new Date(), hm = `${d.getHours()}:${pad(d.getMinutes())}`;
   return d.toDateString() === n.toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
+const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 let toastT;
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 3200); }
 function showStatus() {
@@ -333,6 +332,7 @@ const V = {
     return `${c.token ? expiry() : `<p class="txt">最初に、置き場の名前と鍵を入れてください。鍵はこの端末の中だけに保存します。</p>`}
       <h2>つながり</h2><form id="conn"><label class="field"><span>連絡用の置き場</span><input id="repo" value="${esc(c.repo)}" placeholder="名前/リポジトリ" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
       <label class="field"><span>鍵${c.token ? "（保存済み。変える時だけ貼る）" : ""}</span><input id="token" type="password" placeholder="${c.token ? "••••••••" : "ここに貼る"}" autocomplete="off"></label>
+      <label class="field"><span>鍵の期限（作る時に選んだ日）</span><input id="exp" type="date" value="${esc(exp || inDays(90))}"></label>
       <button class="btn ok wide">保存してつなぐ</button></form>
       ${c.token ? `<div class="card wide-gap"><div class="row"><span class="g"><b>状態</b></span><span class="tag ${problem ? "w" : ""}">${problem ? "つながらない" : S.at && !S.stale ? "読めています" : "確認中"}</span></div><div class="row"><span class="g"><b>鍵の期限</b><small>14日前から知らせます</small></span><span class="end">${exp ? esc(exp.replaceAll("-", "/")) : "不明"}</span></div><div class="row"><span class="g"><b>まだ送れていない判断</b></span><span class="end">${q}件</span></div></div>
       <h2>開発</h2><div class="card"><div class="row"><span class="g"><b>開発を止める、再開する</b><small>次の段階で使えます</small></span></div></div>
@@ -489,7 +489,8 @@ document.addEventListener("submit", e => {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast("置き場は「名前/リポジトリ」の形で入れてください");
   if (!token && !cfg().token) return toast("鍵を貼ってください");
   const first = !cfg().token;
-  store.set("repo", repo); if (token) { store.set("token", token); store.del("tokenExp"); }
+  store.set("repo", repo); if (token) store.set("token", token);
+  if ($("#exp").value) store.set("tokenExp", $("#exp").value);
   document.activeElement?.blur(); problem = "";
   if (first) location.hash = "#/today";
   render(); load();
