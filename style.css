@@ -5,7 +5,8 @@
   --warn:light-dark(#b0330f,#ff9d7d);--warnbg:light-dark(#fbe6e0,#43221a);--dot:#c93a18}
 @supports not (color:light-dark(#fff,#000)){
   :root{--bg:#f2f6f3;--card:#fff;--ink:#111814;--soft:#4d5a52;--line:#dfe7e2;--field:#e3eae5;--edge:#8a988f;--go:#00794a;--fill:#00794a;--bar:#00a862;--empty:#d5dfd9;--warn:#b0330f;--warnbg:#fbe6e0;color-scheme:light}}
-*{box-sizing:border-box;min-width:0}
+/* 拡大縮小（ピンチ、ダブルタップ）をさせない。スクロールだけ許す */
+*{box-sizing:border-box;min-width:0;touch-action:pan-x pan-y}
 html{font-size:100%;-webkit-text-size-adjust:100%}
 /* iPhone の「文字サイズ」の設定に合わせる */
 @supports (-webkit-touch-callout:none){html{font:-apple-system-body}}

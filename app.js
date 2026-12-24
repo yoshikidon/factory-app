@@ -496,6 +496,8 @@ document.addEventListener("submit", e => {
   render(); load();
 });
 $("#back").addEventListener("click", () => { const {v} = route(); if (history.length > 1) history.back(); else location.hash = `#/${TAB[v] || "today"}`; });
+// 拡大縮小をさせない（iPhone は viewport の指定だけでは止まらないことがある）
+["gesturestart", "gesturechange", "gestureend"].forEach(t => document.addEventListener(t, e => e.preventDefault(), {passive: false}));
 $("#reload").addEventListener("click", load);
 addEventListener("hashchange", () => { closeSheet(); render(); });
 addEventListener("online", load);
