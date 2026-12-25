@@ -67,7 +67,10 @@ async function boot() {
   if (c) S = {...c, stale: true};
   render();
   if (cfg().token) load();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").then(readPush).catch(() => {});
+    navigator.serviceWorker.addEventListener("message", e => { if (/^#\/[\w/-]*$/.test(e.data?.go || "")) location.hash = e.data.go; });
+  }
 }
 async function load(quiet) {   // quiet が true の時は、変わった時だけ描き直す
   if (loading || !cfg().token) return;
@@ -93,7 +96,7 @@ async function load(quiet) {   // quiet が true の時は、変わった時だ�
     if (!same) dropOld(board.ideasAt);
     if (pages) dropPages();
     problem = "";
-    settle();
+    settle(); readPush().catch(() => {});
     cachePut("state", S);
   } catch (e) { S.stale = true; problem = e.message || String(e); }
   loading = false; $("#reload").classList.remove("spin");
@@ -247,6 +250,49 @@ function approved() {
   return {doing: apps.filter(making), ready, done: apps.filter(a => !making(a)), next: queue()};
 }
 
+// ───── 通知 ─────
+// 宛先は置き場（非公開）を通して Mac に渡し、Mac が Apple の通知の窓口へ直接送る。
+let push = {on: false, id: ""};
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+async function readPush() {   // この端末の今の宛先を読む
+  if (!canPush()) return;
+  const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  const id = sub ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint)))].slice(0, 6).map(b => b.toString(16).padStart(2, "0")).join("") : "";
+  const same = sub && (!S.board?.push || b64url(sub.options.applicationServerKey) === S.board.push.key);
+  const old = push; push = {on: !!same, id};
+  if (old.on !== push.on || old.id !== push.id) refresh();
+}
+function pushState() {
+  if (!canPush()) return ["使えません", "Safariの共有ボタンから「ホーム画面に追加」し、そのアイコンから開くと使えます", ""];
+  if (Notification.permission === "denied") return ["止められています", "iPhoneの設定 > 通知 > アプリ工場 で「通知を許可」をオンにしてください", ""];
+  if (!S.board?.push) return ["Macの準備待ち", "Macで通知の設置が済むと、ここで始められます", ""];
+  if (!push.on) return [store.get("push") ? "切れています" : "オフ", "承認待ち、今週の案、週のレポートが出た時に知らせます", "on"];
+  if (S.board.push.subs.includes(push.id)) return ["届きます", "承認待ち、今週の案、週のレポートが出た時に知らせます", "off"];
+  if (waiting("push.subscribe")) return ["Macの受け取り待ち", "Macが次に読んだ時に、最初の通知が届きます", ""];
+  return ["切れています", "もう一度オンにしてください", "on"];
+}
+const pushLost = () => store.get("push") && canPush() && S.board?.push && !S.stale && pushState()[0] === "切れています";
+async function pushOn() {
+  try {
+    if (await Notification.requestPermission() !== "granted") { render(true); return toast("通知が許可されませんでした"); }
+    const pm = (await navigator.serviceWorker.ready).pushManager;
+    await (await pm.getSubscription())?.unsubscribe();   // 切れた宛先や、前の鍵の宛先を使い回さない
+    const k = S.board.push.key.replace(/-/g, "+").replace(/_/g, "/");
+    const sub = await pm.subscribe({userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(k), c => c.charCodeAt(0))});
+    store.set("push", true);
+    send("push.subscribe", "push", [sub.endpoint, b64url(sub.getKey("p256dh")), b64url(sub.getKey("auth"))], "", "通知を受け取る");
+    await readPush();
+  } catch (e) { toast(`通知を始められませんでした（${e.name || "エラー"}）`); }
+}
+async function pushOff() {
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) { await sub.unsubscribe(); send("push.unsubscribe", "push", [sub.endpoint], "", "通知を止める"); }
+    store.del("push"); await readPush(); render(true);
+  } catch { toast("通知を止められませんでした"); }
+}
+
 // ───── 表示の部品 ─────
 function when(iso) {
   if (!iso) return "不明";
@@ -371,7 +417,7 @@ const V = {
     const wait = todoLater();
     const dev = b.apps.filter(a => a.status === "building");
     const no = refused().length;
-    return expiry() + macLine() + (no ? `<div class="card"><a class="row" href="#/ask"><span class="g"><b>反映されなかった判断が${no}件あります</b><small>理由を見る</small></span>${icon("next")}</a></div>` : "") +
+    return expiry() + (pushLost() ? `<p class="banner">通知が切れています。<a href="#/set">設定</a>でもう一度オンにしてください</p>` : "") + macLine() + (no ? `<div class="card"><a class="row" href="#/ask"><span class="g"><b>反映されなかった判断が${no}件あります</b><small>理由を見る</small></span>${icon("next")}</a></div>` : "") +
       `<h2>あなたの番 <b class="${rows.length ? "hot" : ""}">${rows.length}</b></h2>` + (rows.length ? `<div class="card">${rows.map(row).join("")}</div>` : `<p class="note">今やることはありません</p>`) +
       (wait.length ? `<h2>後でお願いするもの <b>${wait.length}</b></h2><div class="card">${wait.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(laterOf(a))}</small></span>${icon("next")}</a>`).join("")}</div>` : "") +
       `<h2>開発中 <b>${dev.length}</b></h2>` + (dev.length ? `<div class="card">${dev.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b>${segs(a)}</span><span class="tag s">${esc(stateOf(a)[0])}</span></a>`).join("")}</div>` : `<p class="note">開発中のアプリはありません</p>`) +
@@ -456,7 +502,7 @@ const V = {
       (review ? `<h2>iPhoneで触った点数</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-act="rate" data-id="${n}" aria-pressed="${rate === n}" aria-label="${n}点">${n}</button>`).join("")}</div>` : "");
   },
   ask() {
-    const TYPE = {"idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を出してよいにした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "見送る", done: "終わった"}[r.value] || r.value}」と答えた`};
+    const TYPE = {"push.subscribe": () => "通知を受け取る", "push.unsubscribe": () => "通知を止める", "idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を出してよいにした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "見送る", done: "終わった"}[r.value] || r.value}」と答えた`};
     const track = (n, last, bad) => `<span class="track"><i class="f">${n ? "送信" : "予約"}</i><i class="${n > 1 ? "f" : ""}">受け取り</i><i class="${bad ? "x" : n > 2 ? "f" : ""}">${last}</i></span>`;
     const mine = [...sent()].reverse().map(x => `<div class="item"><div class="top"><b>${esc(x.label)}</b><small>${when(x.d.at)}</small></div>${x.d.note ? `<p class="quote">${esc(x.d.note)}</p>` : ""}${track(x.state === "sent" ? 1 : 0, "反映")}<button type="button" class="btn text" data-act="undo" data-id="${esc(x.d.id)}">取り消す</button></div>`);
     const done = [...(S.board?.receipts || [])].reverse().map(r => { const bad = r.status !== "applied"; return `<div class="item"><div class="top"><b>${esc(TYPE[r.type]?.(r) || "形の分からない判断")}</b><small>${when(r.at)}</small></div>${r.note ? `<p class="quote">${esc(r.note)}</p>` : ""}${track(3, {applied: "反映", "needs-check": "確認が要る"}[r.status] || "断った", bad)}<p class="note">${esc(r.summary)}</p></div>`; });
@@ -472,6 +518,8 @@ const V = {
       <button class="btn ok wide">保存してつなぐ</button></form>
       ${c.token ? `<div class="card wide-gap"><div class="row"><span class="g"><b>状態</b></span><span class="tag ${problem ? "w" : ""}">${problem ? "つながらない" : S.at && !S.stale ? "読めています" : "確認中"}</span></div><div class="row"><span class="g"><b>鍵の期限</b><small>14日前から知らせます</small></span><span class="end">${exp ? esc(exp.replaceAll("-", "/")) : "不明"}</span></div><div class="row"><span class="g"><b>まだ送れていない判断</b></span><span class="end">${q}件</span></div>
       <a class="row" href="#/ask"><span class="g"><b>送った判断</b><small>Macの返事を見る、取り消す${sent().length ? `。返事待ち${sent().length}件` : ""}</small></span>${icon("next")}</a></div>
+      <h2>通知</h2><div class="card"><div class="row"><span class="g"><b>この端末への通知</b><small>${esc(pushState()[1])}</small></span><span class="tag">${esc(pushState()[0])}</span></div></div>
+      ${{on: `<button type="button" class="btn ok wide" data-act="pushOn">通知を受け取る</button>`, off: `<button type="button" class="btn text wide" data-act="pushOff">通知を止める</button>`}[pushState()[2]] || ""}
       <h2>開発</h2><div class="card"><div class="row"><span class="g"><b>開発を止める、再開する</b><small>次の段階で使えます</small></span></div></div>
       <h2>この端末</h2><div class="card"><button type="button" class="row" data-act="wipe"><span class="g"><b>鍵と控えを消す</b><small>なくした時や機種変更の時</small></span></button></div>` : ""}`;
   },
@@ -732,6 +780,7 @@ const ACT = {
   },
   answer(v) { const q = S.board.asks.find(q => q.id === sheet.dataset.ask); send("ask.answer", q.id, v, noteVal(), `「${q.title.slice(0, 40)}」に${{ok: "OK", none: "見送る", done: "終わった"}[v]}と答えた`); },
   undo(id) { undo(id); },
+  pushOn, pushOff,
   submit() { onSend?.(); },
   close() { closeSheet(); },
   async photo(i) { const a = appOf(route().id); try { const u = await shot(a.shots[+i], a.rev); openSheet(`画面${+i + 1}`, `<img src="${u}" alt="${esc(a.name)}の画面${+i + 1}">`, "", null, "photo"); } catch { toast("画像を読めませんでした"); } },
@@ -739,6 +788,7 @@ const ACT = {
   wipe() { openSheet("鍵と控えを消す", `<p>この端末から鍵、読んだ内容、まだ送れていない判断を消します。もう一度使うには鍵を貼り直します。</p>`, "消す", wipe); sheet.querySelector(".note").textContent = "置き場とMacの記録は消えません"; },
 };
 async function wipe() {
+  if (canPush()) await navigator.serviceWorker.getRegistration().then(r => r?.pushManager.getSubscription()).then(s => s?.unsubscribe()).catch(() => {});
   Object.keys(localStorage).filter(k => k.startsWith("factory.")).forEach(k => localStorage.removeItem(k));
   await kv("readwrite", s => s.clear()).catch(() => {});
   if (self.caches) for (const k of await caches.keys()) if (k.startsWith("factory-")) await caches.delete(k);
