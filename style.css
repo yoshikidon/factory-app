@@ -14,7 +14,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 #app{position:fixed;inset:0;display:flex;flex-direction:column;max-width:640px;margin:auto}
 [hidden]{display:none!important}
 h1,h2,h3,p,ul,ol,dl,dd{margin:0}
-h1:focus{outline:0}
+h1:focus,#sheet-title:focus{outline:0}
 button,a.icon,nav a,select,input,textarea{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 button{background:none;border:0;padding:0;text-align:start;cursor:pointer}
 button:disabled{cursor:default;opacity:.5}

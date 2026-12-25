@@ -741,8 +741,8 @@ const sheet = $("#sheet");
 let onSend = null;
 function openSheet(title, body, button, fn, cls) {
   onSend = fn; sheet.className = cls || "";
-  sheet.innerHTML = `<div><h2 class="lead" id="sheet-title">${title}</h2>${body}${button ? `<button type="button" class="btn ok wide" data-act="submit">${button}</button>` : ""}<button type="button" class="btn text wide" data-act="close">${button ? "やめる" : "閉じる"}</button>${button ? `<p class="note">Macが読む前なら取り消せます</p>` : ""}</div>`;
-  sheet.showModal(); sheet.scrollTop = 0;
+  sheet.innerHTML = `<div><h2 class="lead" id="sheet-title" tabindex="-1" autofocus>${title}</h2>${body}${button ? `<button type="button" class="btn ok wide" data-act="submit">${button}</button>` : ""}<button type="button" class="btn text wide" data-act="close">${button ? "やめる" : "閉じる"}</button>${button ? `<p class="note">Macが読む前なら取り消せます</p>` : ""}</div>`;
+  sheet.showModal(); $("#sheet-title").focus({preventScroll: true}); sheet.scrollTop = 0;   // 見出しに当てて、文章の欄でキーボードが開かないようにする
 }
 const closeSheet = () => sheet.open && sheet.close();
 const noteBox = (t, ph = "") => `<label class="field"><span>${t}</span><textarea id="note" maxlength="2000" placeholder="${esc(ph)}"></textarea></label>`;
@@ -774,7 +774,7 @@ const ACT = {
     const effect = Object.entries(p.effect);
     openSheet(esc(q.title), (p.where ? `<p class="tag">${esc(p.where)}で作業</p>` : "") + p.text.map(t => `<p>${esc(t)}</p>`).join("") +
       (p.steps.length ? `<h2>手順</h2><ol class="list">${p.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : "") + (p.notes.length ? pairs(p.notes.map(([k, v]) => [k, esc(v)])) : "") +
-      (effect.length ? `<h2>押すとどうなるか</h2>${pairs(effect.map(([k, v]) => [`「${k}」`, esc(v)]))}` : "") + noteBox("一言（なくてもよい）") +
+      (effect.length ? `<h2>押すとどうなるか</h2>${pairs(effect.map(([k, v]) => [`「${k}」`, esc(v)]))}` : "") + noteBox("一言や指示（なくてもよい）", "平日10時の開発の回で読みます") +
       `<div class="half">${btns.map(([v, c, t]) => `<button type="button" class="btn ${c}" data-act="answer" data-id="${v}">${t}</button>`).join("")}</div>`, "", null);
     sheet.dataset.ask = id;
   },
