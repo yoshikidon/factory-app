@@ -59,11 +59,11 @@ input,select,textarea{font-size:max(16px,1rem);border:1px solid var(--edge);bord
 textarea{min-height:96px;resize:vertical;display:block}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);background:var(--field);border-radius:11px;padding:3px;margin-top:9px}
 .tabs button{min-height:44px;padding:3px 2px;text-align:center;font-size:.82rem;line-height:1.25;border-radius:9px}.tabs button[aria-pressed=true]{background:var(--card);font-weight:700}
-.picks{display:grid;grid-template-columns:1.5fr 1fr 1.1fr;gap:7px;margin-top:9px}.picks select{padding:6px 8px;text-overflow:ellipsis}
+.picks{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:7px;margin:9px 0}.picks select{padding:6px 8px;text-overflow:ellipsis}
 .k3{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-radius:14px;padding:10px 4px;text-align:center;margin-top:12px}
 .k3 b{display:block;font-size:1.06rem}.k3 small{font-size:.76rem;color:var(--soft)}
 .txt{margin:0 2px}.list{margin:0;padding:0 2px 0 1.35em}.list li+li{margin-top:5px}
-.shots{display:flex;gap:9px;overflow-x:auto;margin:0 -14px;padding:2px 14px 6px;scroll-snap-type:x proximity}
+.shots{display:flex;gap:9px;overflow-x:auto;margin:0 -14px;padding:2px 14px 6px;scroll-snap-type:x proximity;scroll-padding:0 14px}
 .shots button{flex:none;width:132px;height:287px;border-radius:14px;border:1px solid var(--line);background:var(--field);overflow:hidden;scroll-snap-align:start}
 .shots img,#sheet.photo img{display:block;width:100%;height:auto}
 .stars{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}.stars button{background:var(--card);border-radius:11px;min-height:48px;text-align:center;font-weight:700}
@@ -98,3 +98,20 @@ dialog.photo{max-height:96dvh;max-width:440px}
   .row:has(>.end)>.g,.row:has(>.move)>.g,.row:has(>.tag)>.g{flex:1 0 100%}
   .picks{grid-template-columns:1fr;display:grid}
 }
+
+/* 案のまとめ、画面のイメージ、読み物 */
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.tiles.mon{grid-template-columns:repeat(4,1fr)}
+.tile{background:var(--card);border-radius:12px;padding:10px 12px;min-height:58px}.tile b,.tile small{display:block;line-height:1.4}.tile small{font-size:.78rem;color:var(--soft)}
+.shots.strip a{flex:none;width:140px;color:inherit;text-decoration:none;scroll-snap-align:start}.strip span,.strip svg,.strip img{display:block;width:100%;height:auto}
+.strip span{aspect-ratio:236/476}.strip b,.strip small{display:block;line-height:1.4}.strip b{font-size:.82rem;margin-top:6px}.strip small{font-size:.78rem;color:var(--soft)}
+.mocks{justify-content:safe center;margin-top:12px;min-height:12px}.mocks>svg,.mocks>img{flex:none;width:200px;height:auto;scroll-snap-align:center}.mocks>img.duo{width:300px}
+.mocks svg text,.strip svg text{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}.mocks svg,.strip svg{stroke:none}
+.core b{line-height:1.6}.list small,.pairs dd small{display:block;font-size:.8rem;line-height:1.5;color:var(--soft);margin-top:3px}
+.pairs dt{font-size:.82rem;font-weight:700;margin:10px 2px 1px}.pairs dd{margin:0 2px}
+.k4{grid-template-columns:repeat(4,1fr);margin-top:0}
+.prose{padding:0 2px}.prose>*+*,.prose div>*+*{margin-top:9px}.prose h2,.prose h3{font-size:1rem;color:var(--ink);font-weight:700;margin:20px 0 6px}.prose ul,.prose ol{padding-left:1.35em}.prose li+li{margin-top:7px}
+.prose b,.prose small,.prose li>span{display:block}.prose p b{display:inline}.prose i{font-style:normal;margin-left:.6em}.prose dt{font-weight:700;margin-top:9px}.prose strong{display:block;font-size:1.15rem;color:var(--go)}
+.old summary{font-weight:700;padding:14px 2px;cursor:pointer}
+@container (max-width: 17rem){.tiles,.tiles.mon,.k4{grid-template-columns:1fr 1fr}}
+/* 上の svg の決まり（線だけの小さな絵）を、画面のイメージには当てない */
+.mocks svg svg,.strip svg svg{width:220px;height:460px}.mocks svg,.strip svg{stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;fill:#000}
