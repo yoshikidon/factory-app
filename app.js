@@ -59,7 +59,7 @@ const file = path => api(`/contents/out/${path}`, {raw: true});
 const NO_REPO = "置き場が見つかりません。置き場の名前と、鍵の対象に置き場が入っているかを確かめてください";
 
 // ───── データ ─────
-let S = {board: null, ideas: [], meta: null, weekly: null, at: null, stale: false};
+let S = {board: null, ideas: [], meta: null, weekly: null, pages: null, at: null, stale: false};
 let problem = "", loading = false;
 
 async function boot() {
@@ -72,7 +72,8 @@ async function boot() {
 async function load(quiet) {   // quiet が true の時は、変わった時だけ描き直す
   if (loading || !cfg().token) return;
   quiet = quiet === true;
-  const before = S.stale || problem ? null : S.board?.generatedAt;
+  const mark = () => S.board?.generatedAt + JSON.stringify(S.pages?.pages);
+  const before = S.stale || problem ? null : mark();
   loading = true; if (!quiet) { $("#reload").classList.add("spin"); showStatus(); }
   try {
     let board;
@@ -83,18 +84,20 @@ async function load(quiet) {   // quiet が true の時は、変わった時だ�
       throw new ApiError("置き場に今の状態がまだありません。Macから一度送ってください", 404);
     }
     const same = S.ideas.length && S.meta && S.board?.ideasAt === board.ideasAt;
-    const [weekly, ideas, meta] = await Promise.all([
+    const [pages, weekly, ideas, meta] = await Promise.all([
+      file("pages/index.json").then(r => r.json()).catch(e => { if (e.status === 404) return null; throw e; }),
       file("ideas/weekly.json").then(r => r.json()),
       same ? S.ideas : file("ideas/index.json").then(async r => (await r.json()).ideas),
       same ? S.meta : file("ideas/meta.json").then(r => r.json())]);
-    S = {board, weekly, ideas, meta, at: new Date().toISOString(), stale: false};
+    S = {board, weekly, ideas, meta, pages, at: new Date().toISOString(), stale: false};
     if (!same) dropOld(board.ideasAt);
+    if (pages) dropPages();
     problem = "";
     settle();
     cachePut("state", S);
   } catch (e) { S.stale = true; problem = e.message || String(e); }
   loading = false; $("#reload").classList.remove("spin");
-  if (!quiet || problem || before !== S.board?.generatedAt) refresh();
+  if (!quiet || problem || before !== mark()) refresh();
   flush();
 }
 // 返事が届いた判断は、返事のほうを表示に使う
@@ -125,6 +128,25 @@ const detail = async n => (await part("d/" + String(Math.floor((n - 1) / 20) + 1
 // 案が新しくなったら、前の版の控えを消す
 function dropOld(at) {
   kv("readwrite", s => { const r = s.getAllKeys(); r.onsuccess = () => r.result.filter(k => /^(d\/\d+|icons|old)@/.test(k) && !k.endsWith("@" + at)).forEach(k => s.delete(k)); return r; }).catch(() => {});
+}
+// 確認ページ、今週の案、週のレポート。開いた時に読み、版が変わるまで端末の控えを使う
+const pageOf = id => S.pages?.pages?.[id];
+function pageData(id) {
+  const key = `page:${id}@${pageOf(id).v}`;
+  if (!parts.has(key)) {
+    const p = (async () => {
+      let v = await cacheGet(key);
+      if (!v) { v = await (await file(`pages/${id}.json`)).json(); cachePut(key, v); }
+      return v;
+    })();
+    parts.set(key, p); p.catch(() => parts.delete(key));
+  }
+  return parts.get(key);
+}
+const picPath = name => `pages/img/${name}`;   // 名前は中身から決まるので、版は要らない
+function dropPages() {
+  const keep = new Set([...Object.entries(S.pages.pages).map(([id, p]) => `page:${id}@${p.v}`), ...S.pages.imgs.map(n => picPath(n) + "@")]);
+  kv("readwrite", s => { const r = s.getAllKeys(); r.onsuccess = () => r.result.filter(k => /^(page:|pages\/img\/)/.test(k) && !keep.has(k)).forEach(k => s.delete(k)); return r; }).catch(() => {});
 }
 const urls = new Map();
 async function shot(path, rev) {
@@ -238,7 +260,7 @@ function showStatus() {
 const list = a => `<ul class="list">${(a || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
 const block = (h, body) => body ? `<h2>${h}</h2>${body}` : "";
 const para = t => t ? `<p class="txt">${esc(t)}</p>` : "";
-const safeUrl = u => /^https:\/\/(claude\.ai|apps\.apple\.com|itunes\.apple\.com)\//.test(u || "") ? u : null;
+const safeUrl = u => /^https:\/\/(apps\.apple\.com|itunes\.apple\.com)\//.test(u || "") ? u : null;
 const webUrl = u => /^https:\/\//.test(u || "") ? u : null;
 const CC = {US: "アメリカ", UK: "イギリス", DE: "ドイツ", JP: "日本", KR: "韓国", FR: "フランス", IN: "インド", AU: "オーストラリア", BR: "ブラジル", IT: "イタリア", CA: "カナダ", SE: "スウェーデン", ES: "スペイン", TW: "台湾", NO: "ノルウェー", NL: "オランダ", ID: "インドネシア", TH: "タイ", CH: "スイス", PH: "フィリピン", MX: "メキシコ", FI: "フィンランド", NZ: "ニュージーランド", TR: "トルコ", PL: "ポーランド", AT: "オーストリア", SG: "シンガポール", VN: "ベトナム", CZ: "チェコ", IE: "アイルランド", AR: "アルゼンチン", PT: "ポルトガル", GR: "ギリシャ", ZA: "南アフリカ", BE: "ベルギー", DK: "デンマーク", AE: "アラブ首長国連邦", RU: "ロシア", MY: "マレーシア", IL: "イスラエル", NG: "ナイジェリア", FJ: "フィジー"};
 const KIND = {a1: "強くした", a2: "向きを変えた", a3: "練り直しても弱い", a4: "1001〜1200番に足した", a5: "1201番から後に足した", kn: "競合が見つからない"};
@@ -260,7 +282,21 @@ function clean(html) {
   }).join("");
   return `<div class="prose">${go(new DOMParser().parseFromString(html, "text/html").body)}</div>`;
 }
-const linkRow = (u, t, s) => safeUrl(u) ? `<a class="row" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span class="g"><b>${t}</b><small>${s}</small></span>${icon("next")}</a>` : "";
+// ページの文は印（**太字** と `文字`）だけを使う。ほかはそのまま文字として出す
+const rich = t => esc(t).replace(/\*\*(.+?)\*\*/gs, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\n/g, "<br>");
+const pageRow = (id, t, s) => pageOf(id) ? `<a class="row" href="#/page/${esc(id)}"><span class="g"><b>${esc(t)}</b><small>${esc(s)}</small></span>${icon("next")}</a>` : "";
+const pics = (a, wide) => `<div class="shots${wide ? " wide" : ""}">${a.map(s => `<figure><button type="button" data-act="pic" data-id="${esc(s.img)}" data-cap="${esc(s.cap || "")}" aria-label="${esc(s.cap || "画像")}を大きく見る"><img data-pic="${esc(s.img)}" alt="${esc(s.cap || "")}"></button>${s.cap ? `<figcaption>${esc(s.cap)}</figcaption>` : ""}</figure>`).join("")}</div>`;
+const PART = {
+  h: v => `<h3>${esc(v)}</h3>`, p: v => `<p class="txt">${rich(v)}</p>`, note: v => `<p class="note">${rich(v)}</p>`,
+  list: v => `<ul class="list">${v.map(x => `<li>${rich(x)}</li>`).join("")}</ul>`, steps: v => `<ol class="list">${v.map(x => `<li>${rich(x)}</li>`).join("")}</ol>`,
+  pairs: v => pairs(v.map(([k, x]) => [esc(k), rich(x)])),
+  gates: v => `<div class="card">${v.map(([k, s, x, ok]) => `<div class="item"><div class="top"><b>${esc(k)}</b><span class="tag${ok ? "" : " w"}">${esc(s)}</span></div><p class="sub">${rich(x)}</p></div>`).join("")}</div>`,
+  bars: v => `<div class="card bars">${v.map(([k, n, max]) => `<div class="item"><div class="top"><b>${esc(k)}</b><small>${n} / ${max}</small></div><meter min="0" max="${max}" value="${n}" aria-label="${esc(k)}">${n} / ${max}</meter></div>`).join("")}</div>`,
+  table: v => `<div class="scroll" tabindex="0"><table><thead><tr>${v[0].map(x => `<th scope="col">${rich(x)}</th>`).join("")}</tr></thead><tbody>${v.slice(1).map(r => `<tr>${r.map(x => `<td>${rich(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`,
+  shots: (v, b) => pics(v, b.wide),
+  fold: (v, b) => `<details class="old"><summary>${esc(v)}</summary>${b.items.map(([k, x]) => `<h3>${esc(k)}</h3><p class="txt pre">${esc(x)}</p>`).join("")}</details>`,
+};
+const partBody = body => body.map(b => { const k = Object.keys(PART).find(k => k in b); return k ? PART[k](b[k], b) : ""; }).join("");
 const empty = t => `<p class="empty">${t}</p>`;
 function segs(a) {
   return `<span class="seg" role="img" aria-label="5段階のうち${a.stage}まで">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= a.stage ? "f" : n === a.stage + 1 && a.status === "building" ? "h" : ""}"></i>`).join("")}</span>`;
@@ -309,7 +345,12 @@ const V = {
     return expiry() + macLine() +
       `<h2>あなたの番 <b class="${rows.length ? "hot" : ""}">${rows.length}</b></h2>` + (rows.length ? `<div class="card">${rows.map(row).join("")}</div>` : `<p class="note">待っているものはありません</p>`) +
       `<h2>開発中 <b>${dev.length}</b></h2>` + (dev.length ? `<div class="card">${dev.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b>${segs(a)}</span><span class="tag s">${esc(stateOf(a)[0])}</span></a>`).join("")}</div>` : `<p class="note">開発中のアプリはありません</p>`) +
-      (q.length ? `<h2>次に作る順番 <b>${q.length}</b></h2><div class="card"><a class="row" href="#/queue"><span class="g"><b>${esc(label(q[0]))} ${esc(nameOf(q[0]))}</b><small>${q.length > 1 ? `ほか${q.length - 1}件。` : ""}順番を見る、変える</small></span>${icon("next")}</a></div>` : "");
+      (q.length ? `<h2>次に作る順番 <b>${q.length}</b></h2><div class="card"><a class="row" href="#/queue"><span class="g"><b>${esc(label(q[0]))} ${esc(nameOf(q[0]))}</b><small>${q.length > 1 ? `ほか${q.length - 1}件。` : ""}順番を見る、変える</small></span>${icon("next")}</a></div>` : "") +
+      (pageOf("weekly") || pageOf("report") ? `<h2>読む</h2><div class="card">${["weekly", "report"].filter(pageOf).map(id => pageRow(id, pageOf(id).title, `${pageOf(id).date.slice(5).replace("-", "/")}の内容`)).join("")}</div>` : "");
+  },
+  page(id) {
+    const p = pageOf(id); if (!p) return empty("このページは見つかりません");
+    return `<div id="page" data-page="${esc(id)}" aria-live="polite"><h2 class="lead">${esc(p.title)}</h2><p class="note">読んでいます…</p></div>`;
   },
   ideas() {
     const f = filter, v = verdicts(), count = {none: 0, ok: 0, done: built().length, ng: 0};
@@ -358,9 +399,8 @@ const V = {
     const top = (tag, lead) => `<p class="tag">${esc(tag)}</p><h2 class="lead">${esc(i.t)}</h2>${para(lead)}${mark ? `<p class="note"><b>${mark}</b>${note && !p ? `「${esc(note)}」` : ""}</p>` : ""}`;
     if (i.w) {
       const w = i.w;
-      return top(`${S.weekly.week} の${w.rank}位、${w.total}点`, w.problem) + `<div class="card pad"><b>${esc(w.monetization)}</b></div>` + block("だれのため", para(w.who)) + block("ほかとの違い", para(w.differentiation)) + block("お金を払う理由", para(w.whyPay)) + block("売れている証拠", para(w.proofNote)) +
-        block("競合", `<div class="card">${(w.competitors || []).map(c => `<div class="row"><span class="g"><b>${esc(c.name)}</b><small>${esc(c.complaint)}</small></span></div>`).join("")}</div>`) +
-        (safeUrl(S.board.pages.proposals) ? `<h2>くわしいページ</h2><div class="card">${linkRow(S.board.pages.proposals, "今週の案", "画面のイメージつき")}</div>` : "");
+      return top(`${S.weekly.week} の${w.rank}位、${w.total}点`, w.problem) + `<div class="card pad"><b>${esc(w.monetization)}</b></div><div id="weekly" data-idea="${esc(id)}" aria-live="polite"></div>` + block("だれのため", para(w.who)) + block("ほかとの違い", para(w.differentiation)) + block("お金を払う理由", para(w.whyPay)) + block("売れている証拠", para(w.proofNote)) +
+        block("競合", `<div class="card">${(w.competitors || []).map(c => `<div class="row"><span class="g"><b>${esc(c.name)}</b><small>${esc(c.complaint)}</small></span></div>`).join("")}</div>`);
     }
     return top([i.s5 ? `${total(id)}点` : "", LEVEL[i.T], catOf(i)].filter(Boolean).join("　"), i.d + "。") + `<div class="shots mocks" data-mock="${i.n}" data-all="1"></div><div class="k3"><div><b>${esc(i.p)}</b><small>値段</small></div><div><b>${esc(CC[i.l[0]] || i.l[0])}</b><small>売る国${i.l.length > 1 ? ` ほか${i.l.length - 1}` : ""}</small></div><div><b id="v1n">…</b><small>最初の機能</small></div></div><div id="detail" aria-live="polite"><p class="note">くわしい内容を読んでいます…</p></div>`;
   },
@@ -369,13 +409,14 @@ const V = {
   },
   app(slug) {
     const a = appOf(slug); if (!a) return empty("このアプリは見つかりません");
+    const page = pageOf(`review-${slug}`), points = page?.ask.length ? page.ask : a.points, strip = page?.strip || [];
     const t = a.tests, pr = a.price?.JPY, rate = waiting("app.rating", slug)?.d.value ?? a.rating, review = a.status !== "building", fixes = [...a.fixes.map(f => f.note), ...sent().filter(x => x.d.type === "app.fix" && x.d.target === slug).map(x => x.d.note + "（送信中）")];
     return `<p class="tag ${stateOf(a)[1]}">${esc(stateOf(a)[0])}</p>${para(a.about)}${segs(a)}` +
-      (a.shots.length ? `<h2>画面</h2><div class="shots">${a.shots.map((s, i) => `<button type="button" data-act="photo" data-id="${i}" aria-label="画面${i + 1}を大きく見る"><img data-shot="${esc(s)}" alt="${esc(a.name)}の画面${i + 1}"></button>`).join("")}</div>` : "") +
+      (strip.length ? `<h2>画面</h2>${pics(strip.map((img, i) => ({img, cap: `画面${i + 1}`})))}` : a.shots.length ? `<h2>画面</h2><div class="shots">${a.shots.map((s, i) => `<button type="button" data-act="photo" data-id="${i}" aria-label="画面${i + 1}を大きく見る"><img data-shot="${esc(s)}" alt="${esc(a.name)}の画面${i + 1}"></button>`).join("")}</div>` : "") +
       `<div class="k3"><div><b>${t ? `${t.passed}件` : "不明"}</b><small>テスト合格${t?.failed ? `、${t.failed}件不合格` : ""}</small></div><div><b>${a.lookScore != null ? `${a.lookScore}点` : "まだ"}</b><small>見た目の点</small></div><div><b>${pr ? `¥${pr.toLocaleString("ja-JP")}` : "まだ"}</b><small>${pr && a.price.type === "one-time" ? "買い切り" : "値段"}</small></div></div>` +
       (a.provisional ? `<p class="note">名前は仮です</p>` : "") +
-      (a.points.length ? `<h2>特に見てほしい点</h2>${list(a.points)}<p class="note">${esc((a.pointsDate || "").slice(5).replace("-", "/"))}に確認ページを作った時の内容です</p>` : "") +
-      (safeUrl(a.page) ? `<h2>くわしいページ</h2><div class="card">${linkRow(a.page, "審査前の確認", "関門の結果とストアの文")}</div>` : "") +
+      (points.length ? `<h2>特に見てほしい点</h2><ul class="list">${points.map(x => `<li>${rich(x)}</li>`).join("")}</ul><p class="note">${esc((page?.date || a.pointsDate || "").slice(5).replace("-", "/"))}に確認ページを作った時の内容です</p>` : "") +
+      (page ? `<h2>くわしく見る</h2><div class="card">${pageRow(`review-${slug}`, "審査前の確認", "検索での見え方、関門の結果、点数、ストアの文")}</div>` : "") +
       (fixes.length ? `<h2>直す点</h2>${list(fixes)}` : "") +
       (review ? `<h2>iPhoneで触った点数</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-act="rate" data-id="${n}" aria-pressed="${rate === n}" aria-label="${n}点">${n}</button>`).join("")}</div>` : "");
   },
@@ -397,12 +438,12 @@ const V = {
       <button class="btn ok wide">保存してつなぐ</button></form>
       ${c.token ? `<div class="card wide-gap"><div class="row"><span class="g"><b>状態</b></span><span class="tag ${problem ? "w" : ""}">${problem ? "つながらない" : S.at && !S.stale ? "読めています" : "確認中"}</span></div><div class="row"><span class="g"><b>鍵の期限</b><small>14日前から知らせます</small></span><span class="end">${exp ? esc(exp.replaceAll("-", "/")) : "不明"}</span></div><div class="row"><span class="g"><b>まだ送れていない判断</b></span><span class="end">${q}件</span></div></div>
       <h2>開発</h2><div class="card"><div class="row"><span class="g"><b>開発を止める、再開する</b><small>次の段階で使えます</small></span></div></div>
-      ${S.board && safeUrl(S.board.pages.report) ? `<h2>くわしいページ</h2><div class="card">${linkRow(S.board.pages.report, "週のレポート", "Claudeで開きます")}${linkRow(S.board.pages.proposals, "今週の案", "Claudeで開きます")}</div>` : ""}
       <h2>この端末</h2><div class="card"><button type="button" class="row" data-act="wipe"><span class="g"><b>鍵と控えを消す</b><small>なくした時や機種変更の時</small></span></button></div>` : ""}`;
   },
 };
-const TITLE = {today: "今日", ideas: "案", browse: "まとめ", read: "読み物", queue: "作る順番", apps: "アプリ", ask: "指示", set: "設定"};
-const TAB = {idea: "ideas", browse: "ideas", read: "ideas", queue: "ideas", app: "apps", set: ""};
+const TITLE = {today: "今日", ideas: "案", browse: "まとめ", read: "読み物", queue: "作る順番", page: "ページ", apps: "アプリ", ask: "指示", set: "設定"};
+const pageTab = id => id.startsWith("review-") ? "apps" : id === "weekly" ? "ideas" : "today";
+const TAB = {page: "", idea: "ideas", browse: "ideas", read: "ideas", queue: "ideas", app: "apps", set: ""};
 
 // ───── 案の一覧 ─────
 const NOFILTER = {q: "", v: "none", T: "", l: "", p: "", c: "", o: "", a: "", s: ""};
@@ -532,6 +573,40 @@ async function drawShots(slug) {
   for (const img of document.querySelectorAll("#view img[data-shot]")) shot(img.dataset.shot, a.rev).then(u => { img.src = u; }).catch(() => {});
 }
 
+// 画像は見える所だけ読む。畳んである部分は、開いた時に読む
+function drawPics(root) {
+  for (const img of root.querySelectorAll("img[data-pic]")) {
+    if (img.src || img.closest("details:not([open])")) continue;
+    shot(picPath(img.dataset.pic), "").then(u => { img.src = u; }).catch(() => { img.closest("button").classList.add("lost"); });
+  }
+}
+document.addEventListener("toggle", e => { if (e.target.open) { drawPics(e.target); keepOpen(e.target); } else keepOpen(e.target); }, true);
+const opened = new Map();   // 読み直しで描き直しても、開いた所を保つ
+function keepOpen(el) { const box = el.closest("#page"); if (box && el.dataset.part) opened.set(`${box.dataset.page}/${el.dataset.part}`, el.open); }
+const readFail = e => `<p class="note">読めませんでした。${esc(e.status ? e.message : "電波のある所でもう一度開いてください")}</p>`;
+async function drawPage(id, top) {
+  const box = $("#page"); let p;
+  try { p = await pageData(id); } catch (e) { if ($("#page") === box) box.lastElementChild.outerHTML = readFail(e); return; }
+  if ($("#page") !== box) return;
+  const review = id.startsWith("review-");
+  const one = (x, i) => {
+    if (x.idea && ideaOf(x.idea)) return `<h2 class="lead part">${esc(x.t)}</h2>${partBody(x.body)}<div class="card wide-gap"><a class="row" href="#/idea/${esc(x.idea)}"><span class="g"><b>この案をくわしく見る、選ぶ</b></span>${icon("next")}</a></div>`;
+    return review ? `<details class="fold" data-part="${i}"${opened.get(`${id}/${i}`) ?? !i ? " open" : ""}><summary>${esc(x.t)}</summary>${partBody(x.body)}</details>` : `<section><h2 class="part">${esc(x.t)}</h2>${partBody(x.body)}</section>`;
+  };
+  box.innerHTML = `<h2 class="lead">${esc(p.title)}</h2>${p.lead ? `<p class="txt sub">${rich(p.lead)}</p>` : ""}` +
+    (p.ask.length ? `<h2>特に見てほしい点</h2><ol class="list">${p.ask.map(x => `<li>${rich(x)}</li>`).join("")}</ol>` : "") + `<div class="parts">${p.parts.map(one).join("")}</div>` +
+    (review && appOf(id.slice(7)) ? `<div class="card wide-gap"><a class="row" href="#/app/${esc(id.slice(7))}"><span class="g"><b>点数をつける、返事を送る</b><small>アプリの画面のボタンから送れます</small></span>${icon("next")}</a></div>` : "");
+  $("#view").scrollTop = top; drawPics(box);
+}
+async function drawWeekly(id) {   // 今週の案の画面イメージと点数の内訳
+  const box = $("#weekly"); if (!pageOf("weekly")) return;
+  try {
+    const x = (await pageData("weekly")).parts.find(p => p.idea === id);
+    if (!x || $("#weekly") !== box) return;
+    box.innerHTML = partBody(x.body); drawPics(box);
+  } catch (e) { if ($("#weekly") === box) box.innerHTML = readFail(e); }
+}
+
 // ───── 行き来 ─────
 const route = () => { const [, v = "today", id = ""] = decodeURIComponent(location.hash).split("/"); return {v: V[v] ? v : "today", id}; };
 const scrolls = {};
@@ -543,15 +618,17 @@ function render(keep) {
   if (current && current !== key) { scrolls[current] = view.scrollTop; if (!keep) order = v === "queue" ? order : null; }
   const top = current === key ? view.scrollTop : TITLE[v] ? scrolls[key] || 0 : 0;
   const moved = current !== key; current = key;
-  $("#title").textContent = v === "idea" ? label(id) : v === "app" ? appOf(id)?.name || "アプリ" : TITLE[v];
+  $("#title").textContent = v === "idea" ? label(id) : v === "app" ? appOf(id)?.name || "アプリ" : v === "page" ? (id.startsWith("review-") ? "審査前の確認" : id === "weekly" ? "今週の案" : "週のレポート") : TITLE[v];
   $("#back").hidden = !(v in TAB) || !cfg().token;
   $("#gear").hidden = v === "set"; $("#reload").hidden = !cfg().token;
-  const tab = TAB[v] ?? v;
+  const tab = v === "page" ? pageTab(id) : TAB[v] ?? v;
   for (const a of document.querySelectorAll("nav a")) a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   view.innerHTML = !S.board && v !== "set" ? empty(problem || "読んでいます…") : V[v](id);
   const bar = $("#actions"); bar.hidden = true; bar.innerHTML = "";
   if (S.board && v === "ideas") drawList();
-  if (S.board) drawMocks();
+  if (S.board) { drawMocks(); drawPics(view); }
+  if (S.board && v === "page" && pageOf(id)) drawPage(id, top);
+  if (S.board && $("#weekly")) drawWeekly(id);
   if (S.board && v === "idea" && ideaOf(id)) {
     if (id.startsWith("P")) drawDetail(+num(id));
     if (!isStarted(id)) {
@@ -613,6 +690,7 @@ const ACT = {
   submit() { onSend?.(); },
   close() { closeSheet(); },
   async photo(i) { const a = appOf(route().id); try { const u = await shot(a.shots[+i], a.rev); openSheet(`画面${+i + 1}`, `<img src="${u}" alt="${esc(a.name)}の画面${+i + 1}">`, "", null, "photo"); } catch { toast("画像を読めませんでした"); } },
+  async pic(name, el) { try { const u = await shot(picPath(name), ""), cap = el.dataset.cap; openSheet(esc(cap || "画面"), `<img src="${u}" alt="${esc(cap)}">`, "", null, "photo"); } catch { toast("画像を読めませんでした"); } },
   wipe() { openSheet("鍵と控えを消す", `<p>この端末から鍵、読んだ内容、まだ送れていない判断を消します。もう一度使うには鍵を貼り直します。</p>`, "消す", wipe); sheet.querySelector(".note").textContent = "置き場とMacの記録は消えません"; },
 };
 async function wipe() {
@@ -642,7 +720,7 @@ document.addEventListener("submit", e => {
   if (first) location.hash = "#/today";
   render(); load();
 });
-$("#back").addEventListener("click", () => { const {v} = route(); if (history.length > 1) history.back(); else location.hash = `#/${TAB[v] || "today"}`; });
+$("#back").addEventListener("click", () => { const {v, id} = route(); if (history.length > 1) history.back(); else location.hash = id.startsWith("review-") && v === "page" ? `#/app/${id.slice(7)}` : `#/${(v === "page" ? pageTab(id) : TAB[v]) || "today"}`; });
 // 拡大縮小をさせない（iPhone は viewport の指定だけでは止まらないことがある）
 ["gesturestart", "gesturechange", "gestureend"].forEach(t => document.addEventListener(t, e => e.preventDefault(), {passive: false}));
 $("#reload").addEventListener("click", load);
