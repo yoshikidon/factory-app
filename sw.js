@@ -1,6 +1,6 @@
 // 画面の部品だけを控える。GitHub から読んだデータと鍵は控えない。
 // 同じ住所に別のアプリがあるため、消すのは factory- で始まる控えだけ。
-const CACHE = "factory-v11";
+const CACHE = "factory-v12";
 const SHELL = ["./", "index.html", "app.js", "style.css", "manifest.webmanifest", "icon-180.png", "icon-192.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: "reload"})))));
