@@ -67,9 +67,11 @@ async function boot() {
   if (cfg().token) load();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
-async function load() {
+async function load(quiet) {   // quiet が true の時は、変わった時だけ描き直す
   if (loading || !cfg().token) return;
-  loading = true; $("#reload").classList.add("spin"); showStatus();
+  quiet = quiet === true;
+  const before = S.stale || problem ? null : S.board?.generatedAt;
+  loading = true; if (!quiet) { $("#reload").classList.add("spin"); showStatus(); }
   try {
     let board;
     try { board = await (await file("board.json")).json(); }
@@ -87,7 +89,7 @@ async function load() {
     cachePut("state", S);
   } catch (e) { S.stale = true; problem = e.message || String(e); }
   loading = false; $("#reload").classList.remove("spin");
-  refresh();
+  if (!quiet || problem || before !== S.board?.generatedAt) refresh();
   flush();
 }
 // 返事が届いた判断は、返事のほうを表示に使う
@@ -501,5 +503,14 @@ $("#back").addEventListener("click", () => { const {v} = route(); if (history.le
 $("#reload").addEventListener("click", load);
 addEventListener("hashchange", () => { closeSheet(); render(); });
 addEventListener("online", load);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && cfg().token && (S.stale || Date.now() - new Date(S.at) > 6e4)) load(); });
+// 開いた時と戻った時はすぐ、開いている間は1分ごとに読み直す（iPhone は戻った時に pageshow や focus しか来ないことがある）
+let triedAt = 0;
+function fresh(gap) {
+  if (document.hidden || !cfg().token || Date.now() - triedAt < gap) return;
+  triedAt = Date.now(); load(true);
+}
+document.addEventListener("visibilitychange", () => fresh(5e3));
+addEventListener("pageshow", () => fresh(5e3));
+addEventListener("focus", () => fresh(5e3));
+setInterval(() => fresh(55e3), 6e4);
 boot();
