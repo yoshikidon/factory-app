@@ -304,15 +304,33 @@ function segs(a) {
 function stateOf(a) {
   if (a.status === "review-ready") return waiting("app.release", a.slug) ? ["出してよいを送りました", ""] : ["確認待ち", "w"];
   if (a.status === "approved-for-submit") return ["出してよい", ""];
-  if (a.status === "building") return [a.stage ? `段階${a.stage}まで` : "段階1の途中", "s"];
+  if (a.status === "building") return [a.stage >= 5 ? "手直し中" : a.stage ? `段階${a.stage}まで` : "段階1の途中", "s"];
   return [a.status, "s"];
 }
-function todo() {
-  const b = S.board; if (!b) return [];
-  const rows = b.asks.filter(q => !waiting("ask.answer", q.id) && !(q.app && waiting("app.release", q.app)));
-  for (const a of b.apps) if (a.status === "review-ready" && !waiting("app.release", a.slug) && !rows.some(q => q.app === a.slug)) rows.unshift({app: a.slug});
-  return rows;
+// 承認待ちの理由を、種類、手順、押した時に起きること、に分ける（書き方は Mac 側の一覧の頭にある）
+function parseAsk(q) {
+  const r = {kind: "", where: "", later: null, steps: [], notes: [], text: [], effect: {}};
+  for (const line of (q?.reason || "").split(/<br\s*\/?>/).map(x => x.trim()).filter(Boolean)) {
+    const step = /^\d+\. *(.+)$/.exec(line), later = /^後で\(([0-9a-f]+)\)[:：] *(.+)$/.exec(line), m = /^(種類|場所|OK|見送る|終わった|注意|費用|あなたの作業)[:：] *(.+)$/.exec(line);
+    if (step) r.steps.push(step[1]);
+    else if (later) r.later = {rev: later[1], why: later[2]};
+    else if (!m) r.text.push(line);
+    else if (m[1] === "種類") r.kind = m[2];
+    else if (m[1] === "場所") r.where = m[2];
+    else if (/注意|費用|作業/.test(m[1])) r.notes.push([m[1], m[2]]);
+    else r.effect[m[1]] = m[2];
+  }
+  return r;
 }
+const askOf = slug => S.board?.asks.find(q => q.app === slug);
+// 「後で」は書いた時の版の間だけ効く。次の版になったら、自動で今の番に戻る
+const laterOf = a => { const l = parseAsk(askOf(a.slug)).later; return l && l.rev === a.rev ? l.why : ""; };
+const reviewable = a => a.status === "review-ready" && !waiting("app.release", a.slug);
+function todo() {   // 今やること。手直し中のアプリと「後で」のアプリは入れない
+  const b = S.board; if (!b) return [];
+  return [...b.asks.filter(q => !q.app && !waiting("ask.answer", q.id)), ...b.apps.filter(a => reviewable(a) && !laterOf(a)).map(a => ({app: a.slug}))];
+}
+const todoLater = () => (S.board?.apps || []).filter(a => reviewable(a) && laterOf(a));
 function badge() { const n = todo().length, b = $("#badge"); b.hidden = !n; b.textContent = n; b.setAttribute("aria-label", `あなたの番 ${n}件`); }
 
 function macLine() {
@@ -337,13 +355,16 @@ const V = {
     const row = r => {
       if (r.app) {
         const a = appOf(r.app), t = a.tests;
-        return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>審査に出してよいか${t ? `。テスト${t.passed}件に合格${t.failed ? `、${t.failed}件が不合格` : ""}` : ""}</small></span>${icon("next")}</a>`;
+        return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>iPhoneで触って、審査に出してよいか決める${t ? `。テスト${t.passed}件に合格${t.failed ? `、${t.failed}件が不合格` : ""}` : ""}</small></span>${icon("next")}</a>`;
       }
-      return `<button type="button" class="row" data-act="ask" data-id="${esc(r.id)}"><span class="g"><b>${esc(r.title)}</b><small>${esc(r.date.slice(5).replace("-", "/"))}から</small></span>${icon("next")}</button>`;
+      const p = parseAsk(r), what = p.kind === "作業" ? `作業${p.steps.length ? `（手順${p.steps.length}つ）` : ""}${p.where ? `。${p.where}` : ""}` : p.kind === "返事" ? "返事をするだけ" : `${r.date.slice(5).replace("-", "/")}から`;
+      return `<button type="button" class="row" data-act="ask" data-id="${esc(r.id)}"><span class="g"><b>${esc(r.title)}</b><small>${esc(what)}</small></span>${icon("next")}</button>`;
     };
+    const wait = todoLater();
     const dev = b.apps.filter(a => a.status === "building");
     return expiry() + macLine() +
-      `<h2>あなたの番 <b class="${rows.length ? "hot" : ""}">${rows.length}</b></h2>` + (rows.length ? `<div class="card">${rows.map(row).join("")}</div>` : `<p class="note">待っているものはありません</p>`) +
+      `<h2>あなたの番 <b class="${rows.length ? "hot" : ""}">${rows.length}</b></h2>` + (rows.length ? `<div class="card">${rows.map(row).join("")}</div>` : `<p class="note">今やることはありません</p>`) +
+      (wait.length ? `<h2>後でお願いするもの <b>${wait.length}</b></h2><div class="card">${wait.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(laterOf(a))}</small></span>${icon("next")}</a>`).join("")}</div>` : "") +
       `<h2>開発中 <b>${dev.length}</b></h2>` + (dev.length ? `<div class="card">${dev.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b>${segs(a)}</span><span class="tag s">${esc(stateOf(a)[0])}</span></a>`).join("")}</div>` : `<p class="note">開発中のアプリはありません</p>`) +
       (q.length ? `<h2>次に作る順番 <b>${q.length}</b></h2><div class="card"><a class="row" href="#/queue"><span class="g"><b>${esc(label(q[0]))} ${esc(nameOf(q[0]))}</b><small>${q.length > 1 ? `ほか${q.length - 1}件。` : ""}順番を見る、変える</small></span>${icon("next")}</a></div>` : "") +
       (pageOf("weekly") || pageOf("report") ? `<h2>読む</h2><div class="card">${["weekly", "report"].filter(pageOf).map(id => pageRow(id, pageOf(id).title, `${pageOf(id).date.slice(5).replace("-", "/")}の内容`)).join("")}</div>` : "");
@@ -411,17 +432,21 @@ const V = {
     const a = appOf(slug); if (!a) return empty("このアプリは見つかりません");
     const page = pageOf(`review-${slug}`), points = page?.ask.length ? page.ask : a.points, strip = page?.strip || [];
     const t = a.tests, pr = a.price?.JPY, rate = waiting("app.rating", slug)?.d.value ?? a.rating, review = a.status !== "building", fixes = [...a.fixes.map(f => f.note), ...sent().filter(x => x.d.type === "app.fix" && x.d.target === slug).map(x => x.d.note + "（送信中）")];
-    return `<p class="tag ${stateOf(a)[1]}">${esc(stateOf(a)[0])}</p>${para(a.about)}${segs(a)}` +
+    const why = laterOf(a), info = parseAsk(askOf(slug)).text;
+    const guide = !reviewable(a) ? "" : why ? `<h2>やること</h2><div class="card pad"><b>今はありません</b><p class="sub">${esc(why)}</p></div>` :
+      `<h2>やること</h2><ol class="list"><li>iPhoneで「${esc(a.name)}」を開いて触る</li>${points.length ? "<li>下の「特に見てほしい点」を確かめる</li>" : ""}<li>いちばん下で1〜5点をつける</li><li>「出してよい」か「直してほしい」を押す</li></ol><p class="note">「出してよい」を押しても、審査にはまだ出ません</p>`;
+    return `<p class="tag ${why ? "s" : stateOf(a)[1]}">${why ? "作り直しの前" : esc(stateOf(a)[0])}</p>${para(a.about)}${segs(a)}${guide}` +
       (strip.length ? `<h2>画面</h2>${pics(strip.map((img, i) => ({img, cap: `画面${i + 1}`})))}` : a.shots.length ? `<h2>画面</h2><div class="shots">${a.shots.map((s, i) => `<button type="button" data-act="photo" data-id="${i}" aria-label="画面${i + 1}を大きく見る"><img data-shot="${esc(s)}" alt="${esc(a.name)}の画面${i + 1}"></button>`).join("")}</div>` : "") +
       `<div class="k3"><div><b>${t ? `${t.passed}件` : "不明"}</b><small>テスト合格${t?.failed ? `、${t.failed}件不合格` : ""}</small></div><div><b>${a.lookScore != null ? `${a.lookScore}点` : "まだ"}</b><small>見た目の点</small></div><div><b>${pr ? `¥${pr.toLocaleString("ja-JP")}` : "まだ"}</b><small>${pr && a.price.type === "one-time" ? "買い切り" : "値段"}</small></div></div>` +
       (a.provisional ? `<p class="note">名前は仮です</p>` : "") +
       (points.length ? `<h2>特に見てほしい点</h2><ul class="list">${points.map(x => `<li>${rich(x)}</li>`).join("")}</ul><p class="note">${esc((page?.date || a.pointsDate || "").slice(5).replace("-", "/"))}に確認ページを作った時の内容です</p>` : "") +
+      (info.length ? `<h2>知っておいてほしいこと</h2>${info.map(para).join("")}` : "") +
       (page ? `<h2>くわしく見る</h2><div class="card">${pageRow(`review-${slug}`, "審査前の確認", "検索での見え方、関門の結果、点数、ストアの文")}</div>` : "") +
       (fixes.length ? `<h2>直す点</h2>${list(fixes)}` : "") +
       (review ? `<h2>iPhoneで触った点数</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-act="rate" data-id="${n}" aria-pressed="${rate === n}" aria-label="${n}点">${n}</button>`).join("")}</div>` : "");
   },
   ask() {
-    const TYPE = {"idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を出してよいにした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "なし", done: "済み"}[r.value] || r.value}」と答えた`};
+    const TYPE = {"idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を出してよいにした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "見送る", done: "終わった"}[r.value] || r.value}」と答えた`};
     const track = (n, last, bad) => `<span class="track"><i class="f">${n ? "送信" : "予約"}</i><i class="${n > 1 ? "f" : ""}">受け取り</i><i class="${bad ? "x" : n > 2 ? "f" : ""}">${last}</i></span>`;
     const mine = [...sent()].reverse().map(x => `<div class="item"><div class="top"><b>${esc(x.label)}</b><small>${when(x.d.at)}</small></div>${x.d.note ? `<p class="quote">${esc(x.d.note)}</p>` : ""}${track(x.state === "sent" ? 1 : 0, "反映")}<button type="button" class="btn text" data-act="undo" data-id="${esc(x.d.id)}">取り消す</button></div>`);
     const done = [...(S.board?.receipts || [])].reverse().map(r => { const bad = r.status !== "applied"; return `<div class="item"><div class="top"><b>${esc(TYPE[r.type]?.(r) || "形の分からない指示")}</b><small>${when(r.at)}</small></div>${r.note ? `<p class="quote">${esc(r.note)}</p>` : ""}${track(3, {applied: "反映", "needs-check": "確認が要る"}[r.status] || "断った", bad)}<p class="note">${esc(r.summary)}</p></div>`; });
@@ -641,7 +666,7 @@ function render(keep) {
     const a = appOf(id);
     if (a.status !== "building") {
       bar.hidden = false;
-      bar.innerHTML = `<button type="button" class="btn" data-act="fix">直してほしい</button>` + (a.status === "review-ready" && !waiting("app.release", id) ? `<button type="button" class="btn ok" data-act="release">出してよい</button>` : "");
+      bar.innerHTML = `<button type="button" class="btn" data-act="fix">直してほしい</button>` + (reviewable(a) && !laterOf(a) ? `<button type="button" class="btn ok" data-act="release">出してよい</button>` : "");
     }
   }
   view.scrollTop = top; showStatus(); badge();
@@ -681,11 +706,16 @@ const ACT = {
   release() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を出してよいにする`, `<p>今見ている内容で「出してよい」を記録します。審査への提出は、この後も別の操作です。</p>${a.rating == null && !waiting("app.rating", id) ? `<p class="note">点数はまだついていません</p>` : ""}`, "出してよいを送る", () => send("app.release", id, "ok", "", `${a.name}を出してよいにした`)); },
   fix() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を直してほしい`, noteBox("直してほしい点"), "送る", () => noteVal().trim() ? send("app.fix", id, "fix", noteVal(), `${a.name}を直してほしい`) : $("#note").focus()); },
   ask(id) {
-    const q = S.board.asks.find(q => q.id === id);
-    openSheet(esc(q.title), `<p class="sub">${esc(q.reason)}</p>${noteBox("一言（なくてもよい）")}<div class="half"><button type="button" class="btn no" data-act="answer" data-id="none">なし</button><button type="button" class="btn" data-act="answer" data-id="done">済み</button><button type="button" class="btn ok" data-act="answer" data-id="ok">OK</button></div>`, "", null);
+    const q = S.board.asks.find(q => q.id === id), p = parseAsk(q), work = p.kind === "作業";
+    const btns = work ? [["none", "no", "やらない"], ["done", "ok", "終わった"]] : p.kind === "返事" ? [["none", "no", "見送る"], ["ok", "ok", "OK"]] : [["none", "no", "見送る"], ["done", "", "対応済み"], ["ok", "ok", "OK"]];
+    const effect = Object.entries(p.effect);
+    openSheet(esc(q.title), (p.where ? `<p class="tag">${esc(p.where)}で作業</p>` : "") + p.text.map(t => `<p>${esc(t)}</p>`).join("") +
+      (p.steps.length ? `<h2>手順</h2><ol class="list">${p.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : "") + (p.notes.length ? pairs(p.notes.map(([k, v]) => [k, esc(v)])) : "") +
+      (effect.length ? `<h2>押すとどうなるか</h2>${pairs(effect.map(([k, v]) => [`「${k}」`, esc(v)]))}` : "") + noteBox("一言（なくてもよい）") +
+      `<div class="half">${btns.map(([v, c, t]) => `<button type="button" class="btn ${c}" data-act="answer" data-id="${v}">${t}</button>`).join("")}</div>`, "", null);
     sheet.dataset.ask = id;
   },
-  answer(v) { const q = S.board.asks.find(q => q.id === sheet.dataset.ask); send("ask.answer", q.id, v, noteVal(), `「${q.title.slice(0, 40)}」に${{ok: "OK", none: "なし", done: "済み"}[v]}と答えた`); },
+  answer(v) { const q = S.board.asks.find(q => q.id === sheet.dataset.ask); send("ask.answer", q.id, v, noteVal(), `「${q.title.slice(0, 40)}」に${{ok: "OK", none: "見送る", done: "終わった"}[v]}と答えた`); },
   undo(id) { undo(id); },
   submit() { onSend?.(); },
   close() { closeSheet(); },

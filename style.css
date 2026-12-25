@@ -140,3 +140,6 @@ code{font:.88em ui-monospace,Menlo,monospace;background:var(--field);border-radi
 .row .tag{display:inline}.row:has(>.pt)>.g>b{overflow-wrap:anywhere}
 @container (max-width: 17rem){.row:has(>.pt)>.g{flex:1 0 100%}}
 #weekly:not(:empty){margin-top:14px}
+
+/* 承認待ちの説明 */
+#sheet p+p{margin-top:8px}#sheet .list{padding-left:1.5em}#sheet .list li+li{margin-top:9px}#sheet .pairs dt,#sheet .pairs dd{margin-left:0}
