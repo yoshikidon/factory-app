@@ -379,6 +379,7 @@ const askOf = slug => S.board?.asks.find(q => q.app === slug);
 const laterOf = a => { const l = parseAsk(askOf(a.slug)).later; return l && l.rev === a.rev ? l.why : ""; };
 // Mac に提出の仕組みが入っていれば、board のアプリに release がある（まだ何もなければ null）
 const autoRelease = a => "release" in a;
+const payForm = p => ({paid: "ダウンロードの時に払う", "one-time": "無料＋買い切り"})[p?.type] || "";
 const priceText = p => p ? [p.JPY && `¥${p.JPY.toLocaleString("ja-JP")}`, p.USD && `$${p.USD}`, p.GBP && `£${p.GBP}`, p.EUR && `${p.EUR} €`].filter(Boolean).join(" / ") : "";
 const reviewable = a => a.status === "review-ready" && !waiting("app.release", a.slug);
 function todo() {   // 今やること。手直し中のアプリと「後で」のアプリは入れない
@@ -498,7 +499,7 @@ const V = {
     const sending = a.release?.note && ["approved-for-submit", "submitted"].includes(a.status) ? `<h2>審査への提出</h2><div class="card pad"><p class="txt pre">${esc(a.release.note)}</p></div>` : "";
     return `<p class="tag ${why ? "s" : stateOf(a)[1]}">${why ? "作り直しの前" : esc(stateOf(a)[0])}</p>${para(a.about)}${segs(a)}${guide}${sending}` +
       (strip.length ? `<h2>画面</h2>${pics(strip.map((img, i) => ({img, cap: `画面${i + 1}`})))}` : a.shots.length ? `<h2>画面</h2><div class="shots">${a.shots.map((s, i) => `<button type="button" data-act="photo" data-id="${i}" aria-label="画面${i + 1}を大きく見る"><img data-shot="${esc(s)}" alt="${esc(a.name)}の画面${i + 1}"></button>`).join("")}</div>` : "") +
-      `<div class="k3"><div><b>${t ? `${t.passed}件` : "不明"}</b><small>テスト合格${t?.failed ? `、${t.failed}件不合格` : ""}</small></div><div><b>${a.lookScore != null ? `${a.lookScore}点` : "まだ"}</b><small>見た目の点</small></div><div><b>${pr ? `¥${pr.toLocaleString("ja-JP")}` : "まだ"}</b><small>${pr && a.price.type === "one-time" ? "買い切り" : "値段"}</small></div></div>` +
+      `<div class="k3"><div><b>${t ? `${t.passed}件` : "不明"}</b><small>テスト合格${t?.failed ? `、${t.failed}件不合格` : ""}</small></div><div><b>${a.lookScore != null ? `${a.lookScore}点` : "まだ"}</b><small>見た目の点</small></div><div><b>${pr ? `¥${pr.toLocaleString("ja-JP")}` : "まだ"}</b><small>${pr && payForm(a.price) || "値段"}</small></div></div>` +
       (a.provisional ? `<p class="note">名前は仮です</p>` : "") +
       (points.length ? `<h2>特に見てほしい点</h2><ul class="list">${points.map(x => `<li>${rich(x)}</li>`).join("")}</ul><p class="note">${esc((page?.date || a.pointsDate || "").slice(5).replace("-", "/"))}に確認ページを作った時の内容です</p>` : "") +
       (info.length ? `<h2>知っておいてほしいこと</h2>${info.map(para).join("")}` : "") +
@@ -771,7 +772,7 @@ const ACT = {
   saveOrder() { const q = order; order = null; send("queue.order", "queue", q, "", "作る順番を変えた"); },
   resetOrder() { order = null; render(true); },
   rate(n) { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}に${esc(n)}点をつける`, noteBox("理由（なくてもよい）"), "点数を送る", () => send("app.rating", id, +n, noteVal(), `${a.name}に${n}点をつけた`)); },
-  release() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を出してよいにする`, (autoRelease(a) ? `<p>今見ている内容で審査に出します。審査に通ると、自動で公開されます。</p><p>価格: ${esc(priceText(a.price))}</p><p class="note">年齢制限の答えは「審査前の確認」にあります。提出した後は、App Store Connect でしか取り消せません</p>` : `<p>今見ている内容で「出してよい」を記録します。審査への提出は、この後も別の操作です。</p>`) + `${a.rating == null && !waiting("app.rating", id) ? `<p class="note">点数はまだついていません</p>` : ""}`, "出してよいを送る", () => send("app.release", id, "ok", "", `${a.name}を出してよいにした`)); },
+  release() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を出してよいにする`, (autoRelease(a) ? `<p>今見ている内容で審査に出します。審査に通ると、自動で公開されます。</p><p>価格: ${esc(priceText(a.price))}${payForm(a.price) ? `（${payForm(a.price)}）` : ""}</p><p class="note">年齢制限の答えは「審査前の確認」にあります。提出した後は、App Store Connect でしか取り消せません</p>` : `<p>今見ている内容で「出してよい」を記録します。審査への提出は、この後も別の操作です。</p>`) + `${a.rating == null && !waiting("app.rating", id) ? `<p class="note">点数はまだついていません</p>` : ""}`, "出してよいを送る", () => send("app.release", id, "ok", "", `${a.name}を出してよいにした`)); },
   fix() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を直してほしい`, noteBox("直してほしい点"), "送る", () => noteVal().trim() ? send("app.fix", id, "fix", noteVal(), `${a.name}を直してほしい`) : $("#note").focus()); },
   ask(id) {
     const q = S.board.asks.find(q => q.id === id), p = parseAsk(q), work = p.kind === "作業";
