@@ -30,7 +30,7 @@ header h1{flex:1;font-size:1.5rem;line-height:1.3;font-weight:700}
 #status{padding:0 16px 6px;font-size:.8rem;color:var(--soft)}
 #status:empty{display:none}#status.err{color:var(--warn)}
 main{flex:1;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:2px 14px 24px}
-nav{display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
+nav{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
 nav a{display:grid;justify-items:center;align-content:center;min-height:50px;text-decoration:none;color:var(--soft);position:relative;font-size:.72rem}
 nav a[aria-current]{color:var(--go);font-weight:700}
 nav i{position:absolute;top:2px;left:calc(50% + 5px);background:var(--dot);color:#fff;font:700 .7rem/1.1rem -apple-system,sans-serif;min-width:1.1rem;padding:0 4px;border-radius:.6rem;text-align:center}
@@ -57,7 +57,7 @@ h2 b{background:var(--soft);color:var(--bg);border-radius:.7rem;padding:0 .5rem;
 .find{position:sticky;top:-2px;z-index:2;background:var(--bg);padding:2px 0 8px}
 input,select,textarea{font-size:max(16px,1rem);border:1px solid var(--edge);border-radius:10px;background:var(--card);padding:9px 12px;min-height:44px;width:100%}
 textarea{min-height:96px;resize:vertical;display:block}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);background:var(--field);border-radius:11px;padding:3px;margin-top:9px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);background:var(--field);border-radius:11px;padding:3px;margin-top:9px}
 .tabs button{min-height:44px;padding:3px 2px;text-align:center;font-size:.82rem;line-height:1.25;border-radius:9px}.tabs button[aria-pressed=true]{background:var(--card);font-weight:700}
 .picks{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:7px;margin:9px 0}.picks select{padding:6px 8px;text-overflow:ellipsis}
 .k3{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-radius:14px;padding:10px 4px;text-align:center;margin-top:12px}

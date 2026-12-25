@@ -5,7 +5,7 @@
 const API = "https://api.github.com";
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const LEVEL = {5: "開発中", 1: "先に作りたい", 2: "有望", 3: "貯めておく", 4: "今は弱い"};
+const LEVEL = {5: "承認済", 1: "先に作りたい", 2: "有望", 3: "貯めておく", 4: "今は弱い"};
 const VERDICT = {ok: "OK", later: "あとで", ng: "NG"};   // 「あとで」は前に送った分の記録にだけ使う
 const RUBRIC = [["売れそうか", 35], ["需要の根拠", 25], ["違いを出せるか", 20], ["審査の通りやすさ", 10], ["あなたの関心", 10]];
 const SORT = {"": "点数の高い順", new: "番号の新しい順", old: "番号の古い順"};
@@ -239,8 +239,13 @@ const nameOf = id => ideaOf(id)?.t || label(id);
 // 案の点数（100点）。月曜の案は自分の点、作り終えた案は控えの点を使う
 const total = id => { const i = ideaOf2(id); return i?.w ? i.w.total : i?.s5 ? i.s5.reduce((a, b) => a + b) : S.meta?.totals?.[id]; };
 const byTotal = (a, b) => (total(b) ?? -1) - (total(a) ?? -1) || (ideaOf2(b)?.s5?.[0] || 0) - (ideaOf2(a)?.s5?.[0] || 0);
-const built = () => (S.board?.apps || []).filter(a => a.status !== "building");
 const isStarted = id => !!S.board?.started.includes(id);
+// 承認済の案を、実装中、実装済、これから作る、に分ける。手直し中は実装中に入れる
+function approved() {
+  const apps = [...(S.board?.apps || [])].sort((a, b) => byTotal(a.idea, b.idea)), making = a => a.status === "building";
+  const ready = (S.board?.started || []).filter(id => !apps.some(a => a.idea === id) && ideaOf(id) && ideaOf(id).T !== 5);   // 決まったが、アプリの記録がまだない案
+  return {doing: apps.filter(making), ready, done: apps.filter(a => !making(a)), next: queue()};
+}
 
 // ───── 表示の部品 ─────
 function when(iso) {
@@ -348,6 +353,9 @@ function expiry() {
   return left <= 14 ? `<p class="banner">${left > 0 ? `鍵の期限まであと${left}日です` : "鍵の期限が切れています"}。GitHubで作り直し、設定に貼ってください</p>` : "";
 }
 
+// Mac が反映しなかった判断のうち、まだ「送った判断」で見ていないもの
+const refused = () => (S.board?.receipts || []).filter(r => r.status !== "applied" && !(store.get("seenRefused") || []).includes(r.id));
+
 // ───── 画面 ─────
 const V = {
   today() {
@@ -362,7 +370,8 @@ const V = {
     };
     const wait = todoLater();
     const dev = b.apps.filter(a => a.status === "building");
-    return expiry() + macLine() +
+    const no = refused().length;
+    return expiry() + macLine() + (no ? `<div class="card"><a class="row" href="#/ask"><span class="g"><b>反映されなかった判断が${no}件あります</b><small>理由を見る</small></span>${icon("next")}</a></div>` : "") +
       `<h2>あなたの番 <b class="${rows.length ? "hot" : ""}">${rows.length}</b></h2>` + (rows.length ? `<div class="card">${rows.map(row).join("")}</div>` : `<p class="note">今やることはありません</p>`) +
       (wait.length ? `<h2>後でお願いするもの <b>${wait.length}</b></h2><div class="card">${wait.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(laterOf(a))}</small></span>${icon("next")}</a>`).join("")}</div>` : "") +
       `<h2>開発中 <b>${dev.length}</b></h2>` + (dev.length ? `<div class="card">${dev.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b>${segs(a)}</span><span class="tag s">${esc(stateOf(a)[0])}</span></a>`).join("")}</div>` : `<p class="note">開発中のアプリはありません</p>`) +
@@ -374,20 +383,21 @@ const V = {
     return `<div id="page" data-page="${esc(id)}" aria-live="polite"><h2 class="lead">${esc(p.title)}</h2><p class="note">読んでいます…</p></div>`;
   },
   ideas() {
-    const f = filter, v = verdicts(), count = {none: 0, ok: 0, done: built().length, ng: 0};
+    const f = filter, v = verdicts(), g = approved(), count = {none: 0, ok: 0, ng: 0};
     for (const id of allIds()) if (!isStarted(id)) count[v[id] || "none"]++;
+    count.ok = g.doing.length + g.ready.length + g.done.length + g.next.length;
     const ls = [...new Set(S.ideas.flatMap(i => i.l))].sort(), n = l => S.ideas.filter(i => i.T == l).length;
     const opt = (val, t, cur) => `<option value="${esc(val)}"${String(cur) === String(val) ? " selected" : ""}>${esc(t)}</option>`;
     return `<div class="find"><input id="q" type="search" enterkeyhint="search" placeholder="番号や言葉で探す" aria-label="番号や言葉で探す" value="${esc(f.q)}">
-      <div class="tabs">${[["none", "まだ"], ["ok", "OK"], ["done", "実装済み"], ["ng", "NG"]].map(([k, t]) => `<button type="button" data-act="seg" data-id="${k}" aria-pressed="${f.v === k}">${t}<br>${count[k]}</button>`).join("")}</div></div>
+      <div class="tabs">${[["none", "未確認"], ["ok", "承認済"], ["ng", "NG"]].map(([k, t]) => `<button type="button" data-act="seg" data-id="${k}" aria-pressed="${f.v === k}">${t}<br>${count[k]}</button>`).join("")}</div></div>
       <div class="card"><a class="row" href="#/browse"><span class="g"><b>まとめから探す</b><small>分野、次に作るならこの案、売る時期、一緒に売る組</small></span>${icon("next")}</a></div>
-      <div class="picks"${f.v === "done" ? " hidden" : ""}><select id="fs" aria-label="並び順"${f.v === "ok" ? " hidden" : ""}>${Object.entries(SORT).map(([k, t]) => opt(k, t, f.s)).join("")}</select><select id="fT" aria-label="おすすめ度">${opt("", "おすすめ度", f.T)}${opt("w", "今週の3案", f.T)}${[1, 2, 3, 4].map(l => opt(l, `${LEVEL[l]} ${n(l)}`, f.T)).join("")}</select>
+      <div class="picks"${f.v === "ok" ? " hidden" : ""}><select id="fs" aria-label="並び順">${Object.entries(SORT).map(([k, t]) => opt(k, t, f.s)).join("")}</select><select id="fT" aria-label="おすすめ度">${opt("", "おすすめ度", f.T)}${opt("w", "今週の3案", f.T)}${[1, 2, 3, 4].map(l => opt(l, `${LEVEL[l]} ${n(l)}`, f.T)).join("")}</select>
       <select id="fl" aria-label="国">${opt("", "国", f.l)}${ls.map(l => opt(l, CC[l] || l, f.l)).join("")}</select>
       <select id="fp" aria-label="値段">${opt("", "値段", f.p)}${Object.entries(PRICES).map(([k, p]) => opt(k, p[0], f.p)).join("")}</select>
       <select id="fc" aria-label="分野">${opt("", "分野", f.c)}${(S.meta?.cats || []).map((c, k) => opt(k, `${c.n} ${S.ideas.filter(i => i.c === k).length}`, f.c)).join("")}</select>
       <select id="fo" aria-label="売れる時期">${opt("", "時期", f.o)}${[...Array(12)].map((_, k) => opt(k + 1, `${k + 1}月`, f.o)).join("")}</select>
       <select id="fa" aria-label="種類">${opt("", "種類", f.a)}${Object.entries(KIND).map(([k, t]) => opt(k, `${t} ${S.ideas.filter(i => inKind(i, k)).length}`, f.a)).join("")}</select></div>
-      ${f.v === "ok" && count.ok ? `<div class="card"><a class="row" href="#/queue"><span class="g"><b>作る順番を変える</b></span>${icon("next")}</a></div>` : ""}<div id="list"></div>`;
+      <div id="list"></div>`;
   },
   browse() {
     const m = S.meta; if (!m) return empty("まとめをまだ読めていません");
@@ -407,15 +417,15 @@ const V = {
   },
   queue() {
     const q = order || queue(), pend = waiting("queue.order");
-    if (!q.length) return empty("OKにした案はまだありません");
+    if (!q.length) return empty("これから作る案はまだありません");
     return `<p class="note">上から順に作ります。始まるのは、今の開発が確認待ちになってからです。</p><h2>作る順番</h2><div class="card">${q.map((id, i) => `<div class="row"><span class="num">${i + 1}</span><a class="g" href="#/idea/${esc(id)}"><b>${esc(nameOf(id))}</b><small>${esc(label(id))}</small></a>
       <span class="move"><button type="button" data-act="move" data-id="${i}" data-to="-1" aria-label="${esc(nameOf(id))}を上へ"${i ? "" : " disabled"}>${icon("up")}</button><button type="button" data-act="move" data-id="${i}" data-to="1" aria-label="${esc(nameOf(id))}を下へ"${i < q.length - 1 ? "" : " disabled"}>${icon("down")}</button></span></div>`).join("")}</div>
       ${order ? `<button type="button" class="btn ok wide" data-act="saveOrder">この順番を送る</button><button type="button" class="btn text wide" data-act="resetOrder">元に戻す</button>` : pend ? `<p class="note">並べ替えを送りました。Macの返事を待っています</p>` : ""}`;
   },
   idea(id) {
     const i = ideaOf(id); if (!i) return empty("この案は見つかりません");
-    const v = verdicts()[id], p = waiting("idea.verdict", id);
-    const mark = isStarted(id) ? "もう作り始めています" : v ? `${VERDICT[v]}にしました${p ? "。Macの返事を待っています" : ""}` : "";
+    const v = verdicts()[id], p = waiting("idea.verdict", id), made = S.board.apps.find(a => a.idea === id);
+    const mark = isStarted(id) ? `承認済${made ? made.status === "building" ? "（実装中）" : "（実装済）" : ""}` : v ? `${VERDICT[v]}にしました${p ? "。Macの返事を待っています" : ""}` : "";
     const note = S.board.decisions[id]?.note;
     const top = (tag, lead) => `<p class="tag">${esc(tag)}</p><h2 class="lead">${esc(i.t)}</h2>${para(lead)}${mark ? `<p class="note"><b>${mark}</b>${note && !p ? `「${esc(note)}」` : ""}</p>` : ""}`;
     if (i.w) {
@@ -449,9 +459,8 @@ const V = {
     const TYPE = {"idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を出してよいにした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "見送る", done: "終わった"}[r.value] || r.value}」と答えた`};
     const track = (n, last, bad) => `<span class="track"><i class="f">${n ? "送信" : "予約"}</i><i class="${n > 1 ? "f" : ""}">受け取り</i><i class="${bad ? "x" : n > 2 ? "f" : ""}">${last}</i></span>`;
     const mine = [...sent()].reverse().map(x => `<div class="item"><div class="top"><b>${esc(x.label)}</b><small>${when(x.d.at)}</small></div>${x.d.note ? `<p class="quote">${esc(x.d.note)}</p>` : ""}${track(x.state === "sent" ? 1 : 0, "反映")}<button type="button" class="btn text" data-act="undo" data-id="${esc(x.d.id)}">取り消す</button></div>`);
-    const done = [...(S.board?.receipts || [])].reverse().map(r => { const bad = r.status !== "applied"; return `<div class="item"><div class="top"><b>${esc(TYPE[r.type]?.(r) || "形の分からない指示")}</b><small>${when(r.at)}</small></div>${r.note ? `<p class="quote">${esc(r.note)}</p>` : ""}${track(3, {applied: "反映", "needs-check": "確認が要る"}[r.status] || "断った", bad)}<p class="note">${esc(r.summary)}</p></div>`; });
-    return `<div class="card pad"><b>文章の指示</b><p class="sub">次の段階で使えます。それまでは、Claudeアプリから窓口に送ってください。</p></div>
-      <h2>まだ返事がないもの <b>${mine.length}</b></h2>${mine.length ? `<div class="card">${mine.join("")}</div>` : `<p class="note">ありません</p>`}
+    const done = [...(S.board?.receipts || [])].reverse().map(r => { const bad = r.status !== "applied"; return `<div class="item"><div class="top"><b>${esc(TYPE[r.type]?.(r) || "形の分からない判断")}</b><small>${when(r.at)}</small></div>${r.note ? `<p class="quote">${esc(r.note)}</p>` : ""}${track(3, {applied: "反映", "needs-check": "確認が要る"}[r.status] || "断った", bad)}<p class="note">${esc(r.summary)}</p></div>`; });
+    return `<h2>まだ返事がないもの <b>${mine.length}</b></h2>${mine.length ? `<div class="card">${mine.join("")}</div>` : `<p class="note">ありません</p>`}
       <h2>Macの返事</h2>${done.length ? `<div class="card">${done.join("")}</div><p class="note">覚えのない判断があれば、GitHubで鍵を消してください</p>` : `<p class="note">まだありません</p>`}`;
   },
   set() {
@@ -461,14 +470,15 @@ const V = {
       <label class="field"><span>鍵${c.token ? "（保存済み。変える時だけ貼る）" : ""}</span><input id="token" type="password" placeholder="${c.token ? "••••••••" : "ここに貼る"}" autocomplete="off"></label>
       <label class="field"><span>鍵の期限（作る時に選んだ日）</span><input id="exp" type="date" value="${esc(exp || inDays(90))}"></label>
       <button class="btn ok wide">保存してつなぐ</button></form>
-      ${c.token ? `<div class="card wide-gap"><div class="row"><span class="g"><b>状態</b></span><span class="tag ${problem ? "w" : ""}">${problem ? "つながらない" : S.at && !S.stale ? "読めています" : "確認中"}</span></div><div class="row"><span class="g"><b>鍵の期限</b><small>14日前から知らせます</small></span><span class="end">${exp ? esc(exp.replaceAll("-", "/")) : "不明"}</span></div><div class="row"><span class="g"><b>まだ送れていない判断</b></span><span class="end">${q}件</span></div></div>
+      ${c.token ? `<div class="card wide-gap"><div class="row"><span class="g"><b>状態</b></span><span class="tag ${problem ? "w" : ""}">${problem ? "つながらない" : S.at && !S.stale ? "読めています" : "確認中"}</span></div><div class="row"><span class="g"><b>鍵の期限</b><small>14日前から知らせます</small></span><span class="end">${exp ? esc(exp.replaceAll("-", "/")) : "不明"}</span></div><div class="row"><span class="g"><b>まだ送れていない判断</b></span><span class="end">${q}件</span></div>
+      <a class="row" href="#/ask"><span class="g"><b>送った判断</b><small>Macの返事を見る、取り消す${sent().length ? `。返事待ち${sent().length}件` : ""}</small></span>${icon("next")}</a></div>
       <h2>開発</h2><div class="card"><div class="row"><span class="g"><b>開発を止める、再開する</b><small>次の段階で使えます</small></span></div></div>
       <h2>この端末</h2><div class="card"><button type="button" class="row" data-act="wipe"><span class="g"><b>鍵と控えを消す</b><small>なくした時や機種変更の時</small></span></button></div>` : ""}`;
   },
 };
-const TITLE = {today: "今日", ideas: "案", browse: "まとめ", read: "読み物", queue: "作る順番", page: "ページ", apps: "アプリ", ask: "指示", set: "設定"};
+const TITLE = {today: "今日", ideas: "案", browse: "まとめ", read: "読み物", queue: "作る順番", page: "ページ", apps: "アプリ", ask: "送った判断", set: "設定"};
 const pageTab = id => id.startsWith("review-") ? "apps" : id === "weekly" ? "ideas" : "today";
-const TAB = {page: "", idea: "ideas", browse: "ideas", read: "ideas", queue: "ideas", app: "apps", set: ""};
+const TAB = {page: "", idea: "ideas", browse: "ideas", read: "ideas", queue: "ideas", app: "apps", ask: "set", set: ""};
 
 // ───── 案の一覧 ─────
 const NOFILTER = {q: "", v: "none", T: "", l: "", p: "", c: "", o: "", a: "", s: ""};
@@ -486,8 +496,7 @@ function matches() {
       (f.c === "" || i.c === +f.c) && (!f.o || (i.o?.includes(+f.o) && (f.T || i.T != 4))) && (!f.a || inKind(i, f.a)) &&
       words.every(x => `${i.t} ${i.on || ""} ${i.d} ${catOf(i)} ${i.l.map(l => CC[l] || l).join(" ")}`.toLowerCase().includes(x));
   });
-  if (f.v === "ok") { const o = queue(); hit.sort((a, b) => o.indexOf(a) - o.indexOf(b)); }
-  else if (f.s) hit.sort((a, b) => ((ideaOf2(a).n || 1e9) - (ideaOf2(b).n || 1e9)) * (f.s === "new" ? -1 : 1));   // 番号のない今週の案は、いちばん新しい扱い
+  if (f.s) hit.sort((a, b) => ((ideaOf2(a).n || 1e9) - (ideaOf2(b).n || 1e9)) * (f.s === "new" ? -1 : 1));   // 番号のない今週の案は、いちばん新しい扱い
   else hit.sort(byTotal);
   return hit;
 }
@@ -499,15 +508,20 @@ function ideaOf2(id) {
 const points100 = (n, sub) => `<span class="pt"><b>${n ?? "−"}${n == null ? "" : "<i>点</i>"}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>`;
 function drawList() {
   const box = $("#list"); if (!box) return;
-  if (filter.v === "done") {
-    const words = filter.q.normalize("NFKC").trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const done = built().filter(a => words.every(x => `${a.name} ${a.about || ""} ${num(a.idea || "")}`.toLowerCase().includes(x))).sort((a, b) => byTotal(a.idea, b.idea));
-    box.innerHTML = done.length ? `<div class="card">${done.map(a => { const [t, c] = stateOf(a); return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(a.about || "")}</small><small><span class="tag ${c}">${esc(t)}</span></small></span>${points100(total(a.idea))}</a>`; }).join("")}</div>` : empty(words.length ? "当てはまるアプリはありません" : "作り終えたアプリはまだありません");
+  if (filter.v === "ok") {
+    const words = filter.q.normalize("NFKC").trim().toLowerCase().replace(/^(\d+)番$/, "$1").split(/\s+/).filter(Boolean), g = approved();
+    const has = (...t) => words.every(x => t.join(" ").toLowerCase().includes(x)), hasIdea = id => has(nameOf(id), ideaOf(id)?.d || "", num(id));
+    const app = a => { const [t, c] = stateOf(a); return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(a.about || "")}</small><small><span class="tag ${c}">${esc(t)}</span></small></span>${points100(total(a.idea))}</a>`; };
+    const idea = id => `<a class="row" href="#/idea/${esc(id)}"><span class="num">${esc(num(id))}</span><span class="g"><b>${esc(nameOf(id))}</b><small>${esc(ideaOf(id)?.d || "")}</small></span>${points100(total(id))}</a>`;
+    const part = (t, rows, more = "") => rows.length ? `<h2>${t} <b>${rows.length}</b></h2><div class="card">${rows.join("")}${more}</div>` : "";
+    const hitApp = a => has(a.name, a.about || "", num(a.idea || ""));
+    box.innerHTML = part("実装中", [...g.doing.filter(hitApp).map(app), ...g.ready.filter(hasIdea).map(idea)]) + part("実装済", g.done.filter(hitApp).map(app)) +
+      part("これから作る", g.next.filter(hasIdea).map(idea), `<a class="row" href="#/queue"><span class="g"><b>作る順番を変える</b></span>${icon("next")}</a>`) || empty(words.length ? "当てはまる案はありません" : "承認済の案はまだありません");
     return;
   }
   const all = matches();
   box.innerHTML = all.length ? `<div class="card">${all.slice(0, shown).map(id => { const i = ideaOf2(id); return `<a class="row" href="#/idea/${esc(id)}"><span class="num">${esc(num(id))}</span><span class="g"><b>${esc(i.t)}</b><small>${esc(i.w ? i.w.problem : i.d)}</small><small>${i.w ? "今週の3案" : esc([catOf(i), i.l.slice(0, 3).map(l => CC[l] || l).join("、")].filter(Boolean).join("　"))}</small></span>${points100(total(id), i.w ? "" : i.p)}</a>`; }).join("")}</div>${all.length > shown ? `<button type="button" class="btn wide" data-act="more">続きを出す（あと${all.length - shown}件）</button>` : ""}`
-    : empty(filter.q || filter.T || filter.l || filter.p || filter.c !== "" || filter.o || filter.a ? "当てはまる案はありません" : `${{ok: "OK", ng: "NG"}[filter.v] || "まだ"}の案はありません`);
+    : empty(filter.q || filter.T || filter.l || filter.p || filter.c !== "" || filter.o || filter.a ? "当てはまる案はありません" : `${filter.v === "ng" ? "NG" : "未確認"}の案はありません`);
 }
 async function drawDetail(n) {
   const box = $("#detail"); if (!box) return;
@@ -650,6 +664,7 @@ function render(keep) {
   for (const a of document.querySelectorAll("nav a")) a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   view.innerHTML = !S.board && v !== "set" ? empty(problem || "読んでいます…") : V[v](id);
   const bar = $("#actions"); bar.hidden = true; bar.innerHTML = "";
+  if (S.board && v === "ask" && refused().length) store.set("seenRefused", S.board.receipts.filter(r => r.status !== "applied").map(r => r.id));
   if (S.board && v === "ideas") drawList();
   if (S.board) { drawMocks(); drawPics(view); }
   if (S.board && v === "page" && pageOf(id)) drawPage(id, top);
