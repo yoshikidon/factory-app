@@ -115,3 +115,9 @@ dialog.photo{max-height:96dvh;max-width:440px}
 @container (max-width: 17rem){.tiles,.tiles.mon,.k4{grid-template-columns:1fr 1fr}}
 /* 上の svg の決まり（線だけの小さな絵）を、画面のイメージには当てない */
 .mocks svg svg,.strip svg svg{width:220px;height:460px}.mocks svg,.strip svg{stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;fill:#000}
+
+/* 案の点数 */
+#list{margin-top:9px}
+.row .pt{flex:none;text-align:end;white-space:nowrap}.row .pt b{font-size:1.15rem;line-height:1.3;font-variant-numeric:tabular-nums}.pt i{font-style:normal;font-size:.72rem;margin-left:1px}
+.row .tag{display:inline}.row:has(>.pt)>.g>b{overflow-wrap:anywhere}
+@container (max-width: 17rem){.row:has(>.pt)>.g{flex:1 0 100%}}
