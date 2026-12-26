@@ -362,7 +362,15 @@ const empty = t => `<p class="empty">${t}</p>`;
 function segs(a) {
   return `<span class="seg" role="img" aria-label="5段階のうち${a.stage}まで">${[1, 2, 3, 4, 5].map(n => `<i class="${n <= a.stage ? "f" : n === a.stage + 1 && a.status === "building" ? "h" : ""}"></i>`).join("")}</span>`;
 }
+// auto があれば、確認なしで審査に出す仕組みが Mac に入っている。送ったばかりの「出さない」「出す」も先に映す
+const READY = ["review-ready", "approved-for-submit"];
+const heldOf = a => { const x = waiting("app.release", a.slug); return x ? x.d.value === "hold" : !!a.auto?.hold; };
 function stateOf(a) {
+  if (a.auto && READY.includes(a.status)) {
+    if (heldOf(a)) return ["出さない", "w"];
+    if (a.status === "approved-for-submit") return /^止まりました/.test(a.release?.note || "") ? ["提出が停止", "w"] : ["提出の途中", ""];
+    return a.fixes.length ? ["手直しを待つ", "s"] : !a.auto.ready ? ["提出の準備中", "s"] : a.auto.joined ? ["提出の順番待ち", ""] : ["登録待ち", ""];
+  }
   if (a.status === "review-ready") return waiting("app.release", a.slug) ? ["出してよいを送りました", ""] : ["確認待ち", "w"];
   if (a.status === "approved-for-submit") return [a.release?.note ? "提出の途中" : "出してよい", ""];
   if (a.status === "submitted") return ["審査に出しました", ""];
@@ -392,7 +400,7 @@ const autoRelease = a => "release" in a;
 const payForm = p => FORMS[p?.type]?.[0] || "";
 const money = p => [p.JPY && `¥${p.JPY.toLocaleString("ja-JP")}`, p.USD && `$${p.USD}`, p.GBP && `£${p.GBP}`, p.EUR && `${p.EUR} €`].filter(Boolean).join(" / ");
 const priceText = p => !p ? "" : p.type !== "subscription" ? money(p) : [`年額 ${money(p)}`, p.monthly && `月額 ${money(p.monthly)}`, p.trialDays && `${p.trialDays}日間は無料`].filter(Boolean).join("、");
-const reviewable = a => a.status === "review-ready" && !waiting("app.release", a.slug);
+const reviewable = a => !a.auto && a.status === "review-ready" && !waiting("app.release", a.slug);
 function todo() {   // 今やること。手直し中のアプリと「後で」のアプリは入れない
   const b = S.board; if (!b) return [];
   return [...b.asks.filter(q => !q.app && !waiting("ask.answer", q.id)), ...b.apps.filter(a => reviewable(a) && !laterOf(a)).map(a => ({app: a.slug}))];
@@ -456,9 +464,9 @@ const V = {
   biz() {
     const b = S.board, z = S.biz, info = a => z?.apps?.[a.slug], v = verdicts(), g = approved();
     const live = b.apps.filter(a => info(a)?.live), rest = b.apps.filter(a => !info(a)?.live), n = (...s) => rest.filter(a => s.includes(a.status)).length;
-    const okd = b.apps.filter(a => ["approved-for-submit", "submitted"].includes(a.status)).length, good = b.apps.filter(a => a.rating >= 4).length;
+    const auto = b.apps.some(a => a.auto), okd = b.apps.filter(a => ["approved-for-submit", "submitted"].includes(a.status) || a.auto?.ready).length, good = b.apps.filter(a => a.rating >= 4).length;
     const goal = (t, x, need) => `<div class="row"><span class="g"><b>${t}</b></span><span class="tag ${x >= need ? "" : "w"}">${x} / ${need}本</span></div>`;
-    const before = z?.joined || live.length || n("submitted") ? "" : `<h2>売り始めるまで</h2><div class="card"><div class="row"><span class="g"><b>Apple Developer Program</b><small>登録すると、審査に出して売れるようになります${z?.decideOn ? `。${esc(z.decideOn)}に登録するか決めます` : ""}</small></span><span class="tag w">未登録</span></div>${goal("審査前の確認でOKにしたアプリ", okd, 2)}${goal("iPhoneで4点以上をつけたアプリ", good, 1)}</div><p class="note">登録するかを決める5つの条件のうち、数えられる2つです。残りは週のレポートにあります。</p>`;
+    const before = z?.joined || live.length || n("submitted") ? "" : `<h2>売り始めるまで</h2><div class="card"><div class="row"><span class="g"><b>Apple Developer Program</b><small>登録すると、審査に出して売れるようになります${z?.decideOn ? `。${esc(z.decideOn)}に登録するか決めます` : ""}</small></span><span class="tag w">未登録</span></div>${auto ? goal("自動の点検を全部通ったアプリ", okd, 2) : goal("審査前の確認でOKにしたアプリ", okd, 2) + goal("iPhoneで4点以上をつけたアプリ", good, 1)}</div><p class="note">登録するかを決める条件のうち、数えられるものです。残りは週のレポートにあります。</p>`;
     const idea = {none: 0, ng: 0}; for (const id of allIds()) if (!isStarted(id) && v[id] !== "ok") idea[v[id] || "none"]++;
     const appRow = a => {
       const x = info(a), s = x?.sales[0], c = x?.crashes, [t, k] = stateOf(a), word = x?.live && x.state !== "公開中" ? `公開中（次の版: ${x.state || "不明"}）` : x?.state || t;
@@ -469,7 +477,7 @@ const V = {
     const reviews = !Object.keys(z?.apps || {}).length ? "" : `<h2>レビュー <b>${votes}</b></h2>` + (votes ? `<div class="card bars">${stars.map(([k, x]) => `<div class="item"><div class="top"><b>星${k}</b><small>${x}件</small></div><meter min="0" max="${votes}" value="${x}" aria-label="星${k}">${x}</meter></div>`).join("")}</div>
       <h2>新しく見つけたレビュー</h2><div class="card">${z.reviews.map(r => `<div class="item"><div class="top"><b>${esc(r.title)}</b><small>星${+r.rating}</small></div><p class="quote">${esc(r.body)}</p><p class="sub">${esc([appOf(r.app)?.name || r.app, CC[{gb: "UK"}[r.country] || r.country.toUpperCase()] || r.country, `${when(r.at)}に見つけた`].join("、"))}</p></div>`).join("")}</div>` : `<p class="note">見つかったレビューはまだありません</p>`) + `<p class="note">文のあるレビューだけです。星1は平日も、ほかは日曜に、日本、アメリカ、イギリス、ドイツ、フランスの分を読みます。</p>`;
     return bizSales(z, live.length) + before +
-      `<h2>アプリ <b>${b.apps.length}</b></h2><div class="k3 k4"><div><b>${live.length}</b><small>公開中</small></div><div><b>${n("submitted", "approved-for-submit")}</b><small>審査と準備</small></div><div><b>${n("review-ready")}</b><small>確認待ち</small></div><div><b>${n("building")}</b><small>開発中</small></div></div>` +
+      `<h2>アプリ <b>${b.apps.length}</b></h2><div class="k3 k4"><div><b>${live.length}</b><small>公開中</small></div><div><b>${n("submitted", "approved-for-submit")}</b><small>審査と準備</small></div><div><b>${n("review-ready")}</b><small>${auto ? "提出待ち" : "確認待ち"}</small></div><div><b>${n("building")}</b><small>開発中</small></div></div>` +
       (b.apps.length ? `<div class="card wide-gap">${[...live, ...rest].map(appRow).join("")}</div>` : "") + reviews +
       `<h2>案</h2><div class="k3 flat"><div><b>${idea.none}</b><small>未確認</small></div><div><b>${g.ready.length + g.next.length}</b><small>これから作る</small></div><div><b>${idea.ng}</b><small>NG</small></div></div>` +
       (z?.failed?.length ? `<h2>読めなかったもの</h2>${list(z.failed)}` : "") +
@@ -537,7 +545,7 @@ const V = {
   queue() {
     const q = order || queue(), pend = waiting("queue.order");
     if (!q.length) return empty("これから作る案はまだありません");
-    return `<p class="note">上から順に作ります。始まるのは、今の開発が確認待ちになってからです。</p><h2>作る順番</h2><div class="card">${q.map((id, i) => `<div class="row"><span class="num">${i + 1}</span><a class="g" href="#/idea/${esc(id)}"><b>${esc(nameOf(id))}</b><small>${esc(label(id))}</small></a>
+    return `<p class="note">上から順に作ります。始まるのは、今の開発が終わってからです。</p><h2>作る順番</h2><div class="card">${q.map((id, i) => `<div class="row"><span class="num">${i + 1}</span><a class="g" href="#/idea/${esc(id)}"><b>${esc(nameOf(id))}</b><small>${esc(label(id))}</small></a>
       <span class="move"><button type="button" data-act="move" data-id="${i}" data-to="-1" aria-label="${esc(nameOf(id))}を上へ"${i ? "" : " disabled"}>${icon("up")}</button><button type="button" data-act="move" data-id="${i}" data-to="1" aria-label="${esc(nameOf(id))}を下へ"${i < q.length - 1 ? "" : " disabled"}>${icon("down")}</button></span></div>`).join("")}</div>
       ${order ? `<button type="button" class="btn ok wide" data-act="saveOrder">この順番を送る</button><button type="button" class="btn text wide" data-act="resetOrder">元に戻す</button>` : pend ? `<p class="note">並べ替えを送りました。Macの返事を待っています</p>` : ""}`;
   },
@@ -561,22 +569,23 @@ const V = {
     const a = appOf(slug); if (!a) return empty("このアプリは見つかりません");
     const page = pageOf(`review-${slug}`), points = page?.ask.length ? page.ask : a.points, strip = page?.strip || [];
     const t = a.tests, pr = a.price?.JPY, rate = waiting("app.rating", slug)?.d.value ?? a.rating, review = a.status !== "building", fixes = [...a.fixes.map(f => f.note), ...sent().filter(x => x.d.type === "app.fix" && x.d.target === slug).map(x => x.d.note + "（送信中）")];
-    const why = laterOf(a), info = parseAsk(askOf(slug)).text;
-    const guide = !reviewable(a) ? "" : why ? `<h2>やること</h2><div class="card pad"><b>今はありません</b><p class="sub">${esc(why)}</p></div>` :
+    const why = a.auto ? "" : laterOf(a), info = parseAsk(askOf(slug)).text;
+    const held = a.auto && heldOf(a);
+    const guide = a.auto && READY.includes(a.status) ? `<h2>リリース</h2><div class="card pad"><b>${held ? "審査には出しません" : "確認なしで、自動で審査に出ます"}</b><p class="sub">${held ? "「出す」を押すまで止めておきます" : `テストと点検を全部通ると審査に出て、審査に通ると公開されます。${a.auto.joined ? "" : "Apple Developer Program の登録が済むまでは出しません。"}止めたい時は、下の「出さない」を押してください`}</p>${!held && a.release?.note ? `<p class="txt pre">${esc(a.release.note)}</p>` : ""}</div>${a.auto.unchecked.length ? `<h2>本物の端末で確かめていないこと</h2>${list(a.auto.unchecked)}` : ""}` : !reviewable(a) ? "" : why ? `<h2>やること</h2><div class="card pad"><b>今はありません</b><p class="sub">${esc(why)}</p></div>` :
       `<h2>やること</h2><ol class="list"><li>iPhoneで「${esc(a.name)}」を開いて触る</li>${points.length ? "<li>下の「特に見てほしい点」を確かめる</li>" : ""}<li>いちばん下で1〜5点をつける</li><li>「出してよい」か「直してほしい」を押す</li></ol><p class="note">${autoRelease(a) ? "「出してよい」を押すと、価格の設定から審査への提出まで自動で進みます" : "「出してよい」を押しても、審査にはまだ出ません"}</p>`;
-    const sending = a.release?.note && ["approved-for-submit", "submitted"].includes(a.status) ? `<h2>審査への提出</h2><div class="card pad"><p class="txt pre">${esc(a.release.note)}</p></div>` : "";
+    const sending = a.release?.note && !(a.auto && READY.includes(a.status)) && ["approved-for-submit", "submitted"].includes(a.status) ? `<h2>審査への提出</h2><div class="card pad"><p class="txt pre">${esc(a.release.note)}</p></div>` : "";
     return `<p class="tag ${why ? "s" : stateOf(a)[1]}">${why ? "作り直しの前" : esc(stateOf(a)[0])}</p>${para(a.about)}${segs(a)}${guide}${sending}` +
       (strip.length ? `<h2>画面</h2>${pics(strip.map((img, i) => ({img, cap: `画面${i + 1}`})))}` : a.shots.length ? `<h2>画面</h2><div class="shots">${a.shots.map((s, i) => `<button type="button" data-act="photo" data-id="${i}" aria-label="画面${i + 1}を大きく見る"><img data-shot="${esc(s)}" alt="${esc(a.name)}の画面${i + 1}"></button>`).join("")}</div>` : "") +
       `<div class="k3"><div><b>${t ? `${t.passed}件` : "不明"}</b><small>テスト合格${t?.failed ? `、${t.failed}件不合格` : ""}</small></div><div><b>${a.lookScore != null ? `${a.lookScore}点` : "まだ"}</b><small>見た目の点</small></div><div><b>${pr ? `¥${pr.toLocaleString("ja-JP")}` : "まだ"}</b><small>${pr && payForm(a.price) || "値段"}</small></div></div>` +
       (a.provisional ? `<p class="note">名前は仮です</p>` : "") +
-      (points.length ? `<h2>特に見てほしい点</h2><ul class="list">${points.map(x => `<li>${rich(x)}</li>`).join("")}</ul><p class="note">${esc((page?.date || a.pointsDate || "").slice(5).replace("-", "/"))}に確認ページを作った時の内容です</p>` : "") +
+      (points.length ? `<h2>${a.auto ? "気になる点" : "特に見てほしい点"}</h2><ul class="list">${points.map(x => `<li>${rich(x)}</li>`).join("")}</ul><p class="note">${esc((page?.date || a.pointsDate || "").slice(5).replace("-", "/"))}に確認ページを作った時の内容です</p>` : "") +
       (info.length ? `<h2>知っておいてほしいこと</h2>${info.map(para).join("")}` : "") +
-      (page ? `<h2>くわしく見る</h2><div class="card">${pageRow(`review-${slug}`, "審査前の確認", "検索での見え方、関門の結果、点数、ストアの文")}</div>` : "") +
+      (page ? `<h2>くわしく見る</h2><div class="card">${pageRow(`review-${slug}`, "審査前のまとめ", "検索での見え方、関門の結果、点数、ストアの文")}</div>` : "") +
       (fixes.length ? `<h2>直す点</h2>${list(fixes)}` : "") +
       (review ? `<h2>iPhoneで触った点数</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-act="rate" data-id="${n}" aria-pressed="${rate === n}" aria-label="${n}点">${n}</button>`).join("")}</div>` : "");
   },
   ask() {
-    const TYPE = {"push.subscribe": () => "通知を受け取る", "push.unsubscribe": () => "通知を止める", "idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を出してよいにした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "見送る", done: "終わった"}[r.value] || r.value}」と答えた`};
+    const TYPE = {"push.subscribe": () => "通知を受け取る", "push.unsubscribe": () => "通知を止める", "idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を${r.value === "hold" ? "出さない" : "出してよい"}にした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "見送る", done: "終わった"}[r.value] || r.value}」と答えた`};
     const track = (n, last, bad) => `<span class="track"><i class="f">${n ? "送信" : "予約"}</i><i class="${n > 1 ? "f" : ""}">受け取り</i><i class="${bad ? "x" : n > 2 ? "f" : ""}">${last}</i></span>`;
     const mine = [...sent()].reverse().map(x => `<div class="item"><div class="top"><b>${esc(x.label)}</b><small>${when(x.d.at)}</small></div>${x.d.note ? `<p class="quote">${esc(x.d.note)}</p>` : ""}${track(x.state === "sent" ? 1 : 0, "反映")}<button type="button" class="btn text" data-act="undo" data-id="${esc(x.d.id)}">取り消す</button></div>`);
     const done = [...(S.board?.receipts || [])].reverse().map(r => { const bad = r.status !== "applied"; return `<div class="item"><div class="top"><b>${esc(TYPE[r.type]?.(r) || "形の分からない判断")}</b><small>${when(r.at)}</small></div>${r.note ? `<p class="quote">${esc(r.note)}</p>` : ""}${track(3, {applied: "反映", "needs-check": "確認が要る"}[r.status] || "断った", bad)}<p class="note">${esc(r.summary)}</p></div>`; });
@@ -795,7 +804,7 @@ function render(keep) {
   if (current && current !== key) { scrolls[current] = view.scrollTop; if (!keep) order = v === "queue" ? order : null; }
   const top = current === key ? view.scrollTop : TITLE[v] ? scrolls[key] || 0 : 0;
   const moved = current !== key; current = key;
-  $("#title").textContent = v === "idea" ? label(id) : v === "app" ? appOf(id)?.name || "アプリ" : v === "page" ? (id.startsWith("review-") ? "審査前の確認" : id === "weekly" ? "今週の案" : "週のレポート") : TITLE[v];
+  $("#title").textContent = v === "idea" ? label(id) : v === "app" ? appOf(id)?.name || "アプリ" : v === "page" ? (id.startsWith("review-") ? "審査前のまとめ" : id === "weekly" ? "今週の案" : "週のレポート") : TITLE[v];
   $("#back").hidden = !(v in TAB) || !cfg().token;
   $("#gear").hidden = v === "set"; $("#reload").hidden = !cfg().token;
   const tab = v === "page" ? pageTab(id) : TAB[v] ?? v;
@@ -819,7 +828,8 @@ function render(keep) {
     const a = appOf(id);
     if (a.status !== "building") {
       bar.hidden = false;
-      bar.innerHTML = `<button type="button" class="btn" data-act="fix">直してほしい</button>` + (reviewable(a) && !laterOf(a) ? `<button type="button" class="btn ok" data-act="release">出してよい</button>` : "");
+      if (a.auto) bar.innerHTML = `<button type="button" class="btn" data-act="fix">直してほしい</button>` + (!READY.includes(a.status) ? "" : heldOf(a) ? `<button type="button" class="btn ok" data-act="resume">出す</button>` : `<button type="button" class="btn no" data-act="hold">出さない</button>`);
+      else bar.innerHTML = `<button type="button" class="btn" data-act="fix">直してほしい</button>` + (reviewable(a) && !laterOf(a) ? `<button type="button" class="btn ok" data-act="release">出してよい</button>` : "");
     }
   }
   view.scrollTop = top; showStatus(); badge();
@@ -844,7 +854,7 @@ const ACT = {
   pick(k, el) { filter = {...NOFILTER, [k]: el.dataset.val}; shown = 60; delete scrolls["ideas/"]; location.hash = "#/ideas"; },
   ok() {
     const {id} = route(), q = queue(), at = q.length + 1;
-    openSheet(`${esc(label(id))}をOKにする`, `<p>作る順番の<b>${at}番目</b>に入ります。始まるのは、今の開発が確認待ちになってからです。</p><h2>作る順番</h2><ol class="order">${q.slice(-3).map(x => `<li><b>${esc(num(x))}</b>${esc(nameOf(x))}</li>`).join("")}<li><b>${esc(num(id))}</b>${esc(nameOf(id))}<em>新しく入る</em></li></ol>${noteBox("一言（なくてもよい）")}`, "OKを送る",
+    openSheet(`${esc(label(id))}をOKにする`, `<p>作る順番の<b>${at}番目</b>に入ります。始まるのは、今の開発が終わってからです。</p><h2>作る順番</h2><ol class="order">${q.slice(-3).map(x => `<li><b>${esc(num(x))}</b>${esc(nameOf(x))}</li>`).join("")}<li><b>${esc(num(id))}</b>${esc(nameOf(id))}<em>新しく入る</em></li></ol>${noteBox("一言（なくてもよい）")}`, "OKを送る",
       () => send("idea.verdict", id, "ok", noteVal(), `${nameOf(id)}をOKにした`));
   },
   ng() { const {id} = route(); openSheet(`${esc(label(id))}をNGにする`, noteBox("理由（なくてもよい）"), "NGを送る", () => send("idea.verdict", id, "ng", noteVal(), `${nameOf(id)}をNGにした`)); },
@@ -857,6 +867,8 @@ const ACT = {
   resetOrder() { order = null; render(true); },
   rate(n) { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}に${esc(n)}点をつける`, noteBox("理由（なくてもよい）"), "点数を送る", () => send("app.rating", id, +n, noteVal(), `${a.name}に${n}点をつけた`)); },
   release() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を出してよいにする`, (autoRelease(a) ? `<p>今見ている内容で審査に出します。審査に通ると、自動で公開されます。</p><p>価格: ${esc(priceText(a.price))}${payForm(a.price) ? `（${payForm(a.price)}）` : ""}</p><p class="note">年齢制限の答えは「審査前の確認」にあります。提出した後は、App Store Connect でしか取り消せません</p>` : `<p>今見ている内容で「出してよい」を記録します。審査への提出は、この後も別の操作です。</p>`) + `${a.rating == null && !waiting("app.rating", id) ? `<p class="note">点数はまだついていません</p>` : ""}`, "出してよいを送る", () => send("app.release", id, "ok", "", `${a.name}を出してよいにした`)); },
+  hold() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を出さない`, `<p>「出す」を押すまで、審査に出さずに止めておきます。</p>${noteBox("理由（なくてもよい）")}`, "出さないを送る", () => send("app.release", id, "hold", noteVal(), `${a.name}を出さない`)); },
+  resume() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を出す`, `<p>テストと点検を全部通ると、確認なしで審査に出ます。審査に通ると、自動で公開されます。</p><p>価格: ${esc(priceText(a.price))}${payForm(a.price) ? `（${payForm(a.price)}）` : ""}</p>`, "出すを送る", () => send("app.release", id, "ok", "", `${a.name}を出す`)); },
   fix() { const {id} = route(), a = appOf(id); openSheet(`${esc(a.name)}を直してほしい`, noteBox("直してほしい点"), "送る", () => noteVal().trim() ? send("app.fix", id, "fix", noteVal(), `${a.name}を直してほしい`) : $("#note").focus()); },
   ask(id) {
     const q = S.board.asks.find(q => q.id === id), p = parseAsk(q), work = p.kind === "作業";
