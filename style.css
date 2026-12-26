@@ -57,8 +57,10 @@ h2 b{background:var(--soft);color:var(--bg);border-radius:.7rem;padding:0 .5rem;
 .find{position:sticky;top:-2px;z-index:2;background:var(--bg);padding:2px 0 8px}
 input,select,textarea{font-size:max(16px,1rem);border:1px solid var(--edge);border-radius:10px;background:var(--card);padding:9px 12px;min-height:44px;width:100%}
 textarea{min-height:96px;resize:vertical;display:block}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);background:var(--field);border-radius:11px;padding:3px;margin-top:9px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);background:var(--field);border-radius:11px;padding:3px;margin-top:9px}
 .tabs button{min-height:44px;padding:3px 2px;text-align:center;font-size:.82rem;line-height:1.25;border-radius:9px}.tabs button[aria-pressed=true]{background:var(--card);font-weight:700}
+.form{display:inline-block;font-size:.74rem;font-weight:700;line-height:1.5;padding:0 .55em;margin-inline-end:.6em;border-radius:6px;border:1px solid var(--edge);color:var(--soft)}
+.form.f-paid{background:var(--fill);border-color:var(--fill);color:#fff}.form.f-one-time{border-color:var(--go);color:var(--go)}.form.f-subscription{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}
 .picks{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:7px;margin:9px 0}.picks select{padding:6px 8px;text-overflow:ellipsis}
 .k3{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-radius:14px;padding:10px 4px;text-align:center;margin-top:12px}
 .k3 b{display:block;font-size:1.06rem}.k3 small{font-size:.76rem;color:var(--soft)}

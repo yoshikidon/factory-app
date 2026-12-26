@@ -10,6 +10,9 @@ const VERDICT = {ok: "OK", later: "あとで", ng: "NG"};   // 「あとで」�
 const RUBRIC = [["売れそうか", 35], ["需要の根拠", 25], ["違いを出せるか", 20], ["審査の通りやすさ", 10], ["あなたの関心", 10]];
 const SORT = {"": "点数の高い順", new: "番号の新しい順", old: "番号の古い順"};
 const PRICES = {a: ["$2未満", 0, 2], b: ["$2〜4", 2, 4], c: ["$4〜6", 4, 6], d: ["$6以上", 6, Infinity]};
+// 料金の形。名前は Mac 側（scores.json の price.type、案の f と pricing.recommend）と同じにする
+const FORMS = {paid: ["先に払う", "ダウンロードの時に1回払います。中では何も売りません"], "one-time": ["無料＋買い切り", "ダウンロードは無料で、中で1回払うと全部開きます"], subscription: ["サブスク", "続けて使う間、年または月ごとに払います"]};
+const NOFORM = "形は作る時に決める";
 const STAGES = "骨組み、中心の機能、残りの機能、課金と設定、仕上げの5段階";
 const ICON = {next: "M9 6l6 6-6 6", up: "M6 14l6-6 6 6", down: "M6 10l6 6 6-6"};
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
@@ -242,6 +245,12 @@ const nameOf = id => ideaOf(id)?.t || label(id);
 // 案の点数（100点）。月曜の案は自分の点、作り終えた案は控えの点を使う
 const total = id => { const i = ideaOf2(id); return i?.w ? i.w.total : i?.s5 ? i.s5.reduce((a, b) => a + b) : S.meta?.totals?.[id]; };
 const byTotal = (a, b) => (total(b) ?? -1) - (total(a) ?? -1) || (ideaOf2(b)?.s5?.[0] || 0) - (ideaOf2(a)?.s5?.[0] || 0);
+// 作り始めた案はアプリの記録の形、それまでは案に書かれたお勧めの形
+function formOf(id) {
+  const i = ideaOf2(id), k = S.board?.apps.find(a => a.idea === id)?.price?.type || (i?.w ? i.w.pricing?.recommend : i?.f);
+  return FORMS[k] ? k : "";
+}
+const formTag = k => `<span class="form ${k ? `f-${k}` : ""}">${k ? FORMS[k][0] : NOFORM}</span>`;
 const isStarted = id => !!S.board?.started.includes(id);
 // 承認済の案を、実装中、実装済、これから作る、に分ける。手直し中は実装中に入れる
 function approved() {
@@ -379,8 +388,9 @@ const askOf = slug => S.board?.asks.find(q => q.app === slug);
 const laterOf = a => { const l = parseAsk(askOf(a.slug)).later; return l && l.rev === a.rev ? l.why : ""; };
 // Mac に提出の仕組みが入っていれば、board のアプリに release がある（まだ何もなければ null）
 const autoRelease = a => "release" in a;
-const payForm = p => ({paid: "ダウンロードの時に払う", "one-time": "無料＋買い切り"})[p?.type] || "";
-const priceText = p => p ? [p.JPY && `¥${p.JPY.toLocaleString("ja-JP")}`, p.USD && `$${p.USD}`, p.GBP && `£${p.GBP}`, p.EUR && `${p.EUR} €`].filter(Boolean).join(" / ") : "";
+const payForm = p => FORMS[p?.type]?.[0] || "";
+const money = p => [p.JPY && `¥${p.JPY.toLocaleString("ja-JP")}`, p.USD && `$${p.USD}`, p.GBP && `£${p.GBP}`, p.EUR && `${p.EUR} €`].filter(Boolean).join(" / ");
+const priceText = p => !p ? "" : p.type !== "subscription" ? money(p) : [`年額 ${money(p)}`, p.monthly && `月額 ${money(p.monthly)}`, p.trialDays && `${p.trialDays}日間は無料`].filter(Boolean).join("、");
 const reviewable = a => a.status === "review-ready" && !waiting("app.release", a.slug);
 function todo() {   // 今やること。手直し中のアプリと「後で」のアプリは入れない
   const b = S.board; if (!b) return [];
@@ -434,16 +444,17 @@ const V = {
     return `<div id="page" data-page="${esc(id)}" aria-live="polite"><h2 class="lead">${esc(p.title)}</h2><p class="note">読んでいます…</p></div>`;
   },
   ideas() {
-    const f = filter, v = verdicts(), g = approved(), count = {none: 0, ok: 0, ng: 0};
+    const f = filter, v = verdicts(), g = approved(), count = {none: 0, ok: 0, ng: 0, done: g.done.length};
     for (const id of allIds()) if (!isStarted(id)) count[v[id] || "none"]++;
-    count.ok = g.doing.length + g.ready.length + g.done.length + g.next.length;
+    count.ok = g.doing.length + g.ready.length + g.next.length;
     const ls = [...new Set(S.ideas.flatMap(i => i.l))].sort(), n = l => S.ideas.filter(i => i.T == l).length;
     const opt = (val, t, cur) => `<option value="${esc(val)}"${String(cur) === String(val) ? " selected" : ""}>${esc(t)}</option>`;
     return `<div class="find"><input id="q" type="search" enterkeyhint="search" placeholder="番号や言葉で探す" aria-label="番号や言葉で探す" value="${esc(f.q)}">
-      <div class="tabs">${[["none", "未確認"], ["ok", "承認済"], ["ng", "NG"]].map(([k, t]) => `<button type="button" data-act="seg" data-id="${k}" aria-pressed="${f.v === k}">${t}<br>${count[k]}</button>`).join("")}</div></div>
+      <div class="tabs">${[["none", "未確認"], ["ok", "承認済"], ["ng", "NG"], ["done", "実装済"]].map(([k, t]) => `<button type="button" data-act="seg" data-id="${k}" aria-pressed="${f.v === k}">${t}<br>${count[k]}</button>`).join("")}</div></div>
       <div class="card"><a class="row" href="#/browse"><span class="g"><b>まとめから探す</b><small>分野、次に作るならこの案、売る時期、一緒に売る組</small></span>${icon("next")}</a></div>
-      <div class="picks"${f.v === "ok" ? " hidden" : ""}><select id="fs" aria-label="並び順">${Object.entries(SORT).map(([k, t]) => opt(k, t, f.s)).join("")}</select><select id="fT" aria-label="おすすめ度">${opt("", "おすすめ度", f.T)}${opt("w", "今週の3案", f.T)}${[1, 2, 3, 4].map(l => opt(l, `${LEVEL[l]} ${n(l)}`, f.T)).join("")}</select>
+      <div class="picks"${f.v === "ok" || f.v === "done" ? " hidden" : ""}><select id="fs" aria-label="並び順">${Object.entries(SORT).map(([k, t]) => opt(k, t, f.s)).join("")}</select><select id="fT" aria-label="おすすめ度">${opt("", "おすすめ度", f.T)}${opt("w", "今週の3案", f.T)}${[1, 2, 3, 4].map(l => opt(l, `${LEVEL[l]} ${n(l)}`, f.T)).join("")}</select>
       <select id="fl" aria-label="国">${opt("", "国", f.l)}${ls.map(l => opt(l, CC[l] || l, f.l)).join("")}</select>
+      <select id="ff" aria-label="料金の形">${opt("", "料金の形", f.f)}${Object.entries(FORMS).map(([k, t]) => opt(k, `${t[0]} ${S.ideas.filter(i => i.f === k).length}`, f.f)).join("")}</select>
       <select id="fp" aria-label="値段">${opt("", "値段", f.p)}${Object.entries(PRICES).map(([k, p]) => opt(k, p[0], f.p)).join("")}</select>
       <select id="fc" aria-label="分野">${opt("", "分野", f.c)}${(S.meta?.cats || []).map((c, k) => opt(k, `${c.n} ${S.ideas.filter(i => i.c === k).length}`, f.c)).join("")}</select>
       <select id="fo" aria-label="売れる時期">${opt("", "時期", f.o)}${[...Array(12)].map((_, k) => opt(k + 1, `${k + 1}月`, f.o)).join("")}</select>
@@ -476,15 +487,15 @@ const V = {
   idea(id) {
     const i = ideaOf(id); if (!i) return empty("この案は見つかりません");
     const v = verdicts()[id], p = waiting("idea.verdict", id), made = S.board.apps.find(a => a.idea === id);
-    const mark = isStarted(id) ? `承認済${made ? made.status === "building" ? "（実装中）" : "（実装済）" : ""}` : v ? `${VERDICT[v]}にしました${p ? "。Macの返事を待っています" : ""}` : "";
+    const mark = made && made.status !== "building" ? "実装済" : isStarted(id) ? `承認済${made?.status === "building" ? "（実装中）" : ""}` : v ? `${VERDICT[v]}にしました${p ? "。Macの返事を待っています" : ""}` : "";
     const note = S.board.decisions[id]?.note;
     const top = (tag, lead) => `<p class="tag">${esc(tag)}</p><h2 class="lead">${esc(i.t)}</h2>${para(lead)}${mark ? `<p class="note"><b>${mark}</b>${note && !p ? `「${esc(note)}」` : ""}</p>` : ""}`;
     if (i.w) {
       const w = i.w;
-      return top(`${S.weekly.week} の${w.rank}位、${w.total}点`, w.problem) + `<div class="card pad"><b>${esc(w.monetization)}</b></div><div id="weekly" data-idea="${esc(id)}" aria-live="polite"></div>` + block("だれのため", para(w.who)) + block("ほかとの違い", para(w.differentiation)) + block("お金を払う理由", para(w.whyPay)) + block("売れている証拠", para(w.proofNote)) +
+      return top(`${S.weekly.week} の${w.rank}位、${w.total}点`, w.problem) + `${w.pricing ? "" : `<div class="card pad"><b>${esc(w.monetization)}</b></div>`}${pricing(w.pricing)}<div id="weekly" data-idea="${esc(id)}" aria-live="polite"></div>` + block("だれのため", para(w.who)) + block("ほかとの違い", para(w.differentiation)) + block("お金を払う理由", para(w.whyPay)) + block("売れている証拠", para(w.proofNote)) +
         block("競合", `<div class="card">${(w.competitors || []).map(c => `<div class="row"><span class="g"><b>${esc(c.name)}</b><small>${esc(c.complaint)}</small></span></div>`).join("")}</div>`);
     }
-    return top([i.s5 ? `${total(id)}点` : "", LEVEL[i.T], catOf(i)].filter(Boolean).join("　"), i.d + "。") + `<div class="shots mocks" data-mock="${i.n}" data-all="1"></div><div class="k3"><div><b>${esc(i.p)}</b><small>値段</small></div><div><b>${esc(CC[i.l[0]] || i.l[0])}</b><small>売る国${i.l.length > 1 ? ` ほか${i.l.length - 1}` : ""}</small></div><div><b id="v1n">…</b><small>最初の機能</small></div></div><div id="detail" aria-live="polite"><p class="note">くわしい内容を読んでいます…</p></div>`;
+    return top([i.s5 ? `${total(id)}点` : "", LEVEL[i.T], catOf(i)].filter(Boolean).join("　"), i.d + "。") + `<div class="shots mocks" data-mock="${i.n}" data-all="1"></div><div class="k3"><div><b>${esc(pOf(id))}</b><small>${formOf(id) ? FORMS[formOf(id)][0] : "値段"}</small></div><div><b>${esc(CC[i.l[0]] || i.l[0])}</b><small>売る国${i.l.length > 1 ? ` ほか${i.l.length - 1}` : ""}</small></div><div><b id="v1n">…</b><small>最初の機能</small></div></div><div id="detail" aria-live="polite"><p class="note">くわしい内容を読んでいます…</p></div>`;
   },
   apps() {
     return (S.board.apps.length ? S.board.apps.map(a => { const [t, c] = stateOf(a); return `<div class="card"><a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(a.about || "")}</small>${segs(a)}</span><span class="tag ${c}">${esc(t)}</span></a></div>`; }).join("") : empty("アプリはまだありません")) + `<p class="note">${STAGES}</p>`;
@@ -535,7 +546,7 @@ const pageTab = id => id.startsWith("review-") ? "apps" : id === "weekly" ? "ide
 const TAB = {page: "", idea: "ideas", browse: "ideas", read: "ideas", queue: "ideas", app: "apps", ask: "set", set: ""};
 
 // ───── 案の一覧 ─────
-const NOFILTER = {q: "", v: "none", T: "", l: "", p: "", c: "", o: "", a: "", s: ""};
+const NOFILTER = {q: "", v: "none", T: "", l: "", p: "", f: "", c: "", o: "", a: "", s: ""};
 let filter = {...NOFILTER}, shown = 60, order = null;
 const allIds = () => [...(S.weekly?.ideas || []).map(i => i.id), ...S.ideas.map(i => `P${i.n}`)];
 function matches() {
@@ -544,6 +555,7 @@ function matches() {
     const i = ideaOf2(id);
     if (isNum) return num(id) === String(parseInt(q, 10));
     if ((v[id] || "none") !== f.v || isStarted(id)) return false;
+    if (f.f && formOf(id) !== f.f) return false;
     if (i.w) return (!f.T || f.T === "w") && !f.l && !f.p && !f.c && !f.o && !f.a && words.every(x => `${i.t} ${i.w.problem}`.toLowerCase().includes(x));
     const y = parseFloat(i.p.replace(/[^\d.]/g, "")), p = PRICES[f.p];
     return f.T !== "w" && (!f.T || i.T == f.T) && (!f.l || i.l.includes(f.l)) && (!p || (y >= p[1] && y < p[2])) &&
@@ -559,23 +571,38 @@ function ideaOf2(id) {
   if (byIdFor !== S.ideas) { byId = new Map(S.ideas.map(i => [`P${i.n}`, i])); byIdFor = S.ideas; }
   return byId.get(id) || ideaOf(id);
 }
+const pOf = id => { const i = ideaOf2(id); return i?.p ? i.p + (formOf(id) === "subscription" ? "/年" : "") : ""; };
+// 今週の案の、3つの形の比べ
+function pricing(p) {
+  if (!FORMS[p?.recommend]) return "";
+  const row = ([k, key]) => {
+    const x = p[key]; if (!x) return "";
+    return `<div class="item"><div class="top"><b>${FORMS[k][0]}</b>${k === p.recommend ? `<span class="tag">お勧め</span>` : ""}</div>${money(x) ? `<p>${esc(priceText({...x, type: k}))}</p>` : ""}${[["良い点", x.good], ["弱い点", x.bad]].filter(([, v]) => v).map(([t, v]) => `<p class="sub">${t}：${esc(v)}</p>`).join("")}</div>`;
+  };
+  return `<h2>料金の形</h2><div class="card pad"><b>お勧めは「${FORMS[p.recommend][0]}」</b><p class="sub">${esc(p.why)}${p.confidence ? `（確かさ：${esc(p.confidence)}）` : ""}</p></div><div class="card wide-gap">${[["paid", "paid"], ["one-time", "oneTime"], ["subscription", "subscription"]].map(row).join("")}</div>`;
+}
 const points100 = (n, sub) => `<span class="pt"><b>${n ?? "−"}${n == null ? "" : "<i>点</i>"}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>`;
 function drawList() {
   const box = $("#list"); if (!box) return;
-  if (filter.v === "ok") {
+  if (filter.v === "ok" || filter.v === "done") {
     const words = filter.q.normalize("NFKC").trim().toLowerCase().replace(/^(\d+)番$/, "$1").split(/\s+/).filter(Boolean), g = approved();
     const has = (...t) => words.every(x => t.join(" ").toLowerCase().includes(x)), hasIdea = id => has(nameOf(id), ideaOf(id)?.d || "", num(id));
-    const app = a => { const [t, c] = stateOf(a); return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(a.about || "")}</small><small><span class="tag ${c}">${esc(t)}</span></small></span>${points100(total(a.idea))}</a>`; };
-    const idea = id => `<a class="row" href="#/idea/${esc(id)}"><span class="num">${esc(num(id))}</span><span class="g"><b>${esc(nameOf(id))}</b><small>${esc(ideaOf(id)?.d || "")}</small></span>${points100(total(id))}</a>`;
+    const app = a => { const [t, c] = stateOf(a); return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(a.about || "")}</small><small>${formTag(FORMS[a.price?.type] ? a.price.type : "")}<span class="tag ${c}">${esc(t)}</span></small></span>${points100(total(a.idea), a.price?.USD ? `$${a.price.USD}${a.price.type === "subscription" ? "/年" : ""}` : "")}</a>`; };
+    const idea = id => `<a class="row" href="#/idea/${esc(id)}"><span class="num">${esc(num(id))}</span><span class="g"><b>${esc(nameOf(id))}</b><small>${esc(ideaOf(id)?.d || "")}</small><small>${formTag(formOf(id))}</small></span>${points100(total(id), pOf(id))}</a>`;
     const part = (t, rows, more = "") => rows.length ? `<h2>${t} <b>${rows.length}</b></h2><div class="card">${rows.join("")}${more}</div>` : "";
     const hitApp = a => has(a.name, a.about || "", num(a.idea || ""));
-    box.innerHTML = part("実装中", [...g.doing.filter(hitApp).map(app), ...g.ready.filter(hasIdea).map(idea)]) + part("実装済", g.done.filter(hitApp).map(app)) +
+    if (filter.v === "done") {
+      const rows = g.done.filter(hitApp).map(app);
+      box.innerHTML = rows.length ? `<div class="card">${rows.join("")}</div>` : empty(words.length ? "当てはまるアプリはありません" : "実装済のアプリはまだありません");
+      return;
+    }
+    box.innerHTML = part("実装中", [...g.doing.filter(hitApp).map(app), ...g.ready.filter(hasIdea).map(idea)]) +
       part("これから作る", g.next.filter(hasIdea).map(idea), `<a class="row" href="#/queue"><span class="g"><b>作る順番を変える</b></span>${icon("next")}</a>`) || empty(words.length ? "当てはまる案はありません" : "承認済の案はまだありません");
     return;
   }
   const all = matches();
-  box.innerHTML = all.length ? `<div class="card">${all.slice(0, shown).map(id => { const i = ideaOf2(id); return `<a class="row" href="#/idea/${esc(id)}"><span class="num">${esc(num(id))}</span><span class="g"><b>${esc(i.t)}</b><small>${esc(i.w ? i.w.problem : i.d)}</small><small>${i.w ? "今週の3案" : esc([catOf(i), i.l.slice(0, 3).map(l => CC[l] || l).join("、")].filter(Boolean).join("　"))}</small></span>${points100(total(id), i.w ? "" : i.p)}</a>`; }).join("")}</div>${all.length > shown ? `<button type="button" class="btn wide" data-act="more">続きを出す（あと${all.length - shown}件）</button>` : ""}`
-    : empty(filter.q || filter.T || filter.l || filter.p || filter.c !== "" || filter.o || filter.a ? "当てはまる案はありません" : `${filter.v === "ng" ? "NG" : "未確認"}の案はありません`);
+  box.innerHTML = all.length ? `<div class="card">${all.slice(0, shown).map(id => { const i = ideaOf2(id); return `<a class="row" href="#/idea/${esc(id)}"><span class="num">${esc(num(id))}</span><span class="g"><b>${esc(i.t)}</b><small>${esc(i.w ? i.w.problem : i.d)}</small><small>${formTag(formOf(id))}${i.w ? "今週の3案" : esc([catOf(i), i.l.slice(0, 3).map(l => CC[l] || l).join("、")].filter(Boolean).join("　"))}</small></span>${points100(total(id), pOf(id))}</a>`; }).join("")}</div>${all.length > shown ? `<button type="button" class="btn wide" data-act="more">続きを出す（あと${all.length - shown}件）</button>` : ""}`
+    : empty(filter.q || filter.T || filter.l || filter.p || filter.f || filter.c !== "" || filter.o || filter.a ? "当てはまる案はありません" : `${filter.v === "ng" ? "NG" : "未確認"}の案はありません`);
 }
 async function drawDetail(n) {
   const box = $("#detail"); if (!box) return;
@@ -584,7 +611,7 @@ async function drawDetail(n) {
   if ($("#detail") !== box || !x) return;
   $("#v1n").textContent = x.v1.length;
   const comp = c => { const u = safeUrl(c.url), body = `<span class="g"><b>${esc(c.name)}</b><small>${esc([c.price, c.rate != null ? `評価${c.rate}（${(+c.cnt || 0).toLocaleString("ja-JP")}件）` : "", c.upd].filter(Boolean).join("、"))}</small><small>${esc(c.note)}</small></span>`; return u ? `<a class="row" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${body}${icon("next")}</a>` : `<div class="row">${body}</div>`; };
-  const u = x.up, i = ideaOf2(`P${n}`), dev = S.meta?.dev[n], app = S.board.apps.find(a => a.idea === `P${n}`);
+  const form = formOf(`P${n}`), u = x.up, i = ideaOf2(`P${n}`), dev = S.meta?.dev[n], app = S.board.apps.find(a => a.idea === `P${n}`);
   const voice = v => { const w = webUrl(v.url), s = esc([v.src, v.date].filter(Boolean).join("、")); return `<li>${esc(v.say)}<small>${w ? `<a href="${esc(w)}" target="_blank" rel="noopener noreferrer">${s}</a>` : s}</small></li>`; };
   box.innerHTML = (app ? `<div class="card wide-gap"><a class="row" href="#/app/${esc(app.slug)}"><span class="g"><b>${esc(app.name)}</b><small>この案から作ったアプリ</small></span>${icon("next")}</a></div>` : "") +
     (u ? block("勝つための核", `<div class="card pad core"><b>${esc(u.core)}</b>${u.chg ? `<p class="sub">${esc(u.chg)}</p>` : ""}${i.on ? `<p class="sub">前の名前：${esc(i.on)}</p>` : ""}${u.act === "弱い" ? `<p class="sub">調べた結果、今の形では勝ちにくいと見ています。</p>` : ""}</div>`) +
@@ -594,7 +621,7 @@ async function drawDetail(n) {
       block("見つけた声", (u.need.voices.length ? `<ul class="list">${u.need.voices.map(voice).join("")}</ul>` : para("困っている人の声は、今回は読めませんでした。")) + (u.need.guess ? `<p class="note">まだ推測の所：${esc(u.need.guess)}</p>` : "")) : block("困りごと", para(x.prob))) +
     block("点数", `${i.s5 ? `<div class="card">${RUBRIC.map(([t, m], k) => `<div class="row"><span class="g"><b>${t}</b><small>${esc(x.why?.[k])}</small></span>${points100(i.s5[k], `${m}点中`)}</div>`).join("")}</div><p class="note">合計${total(`P${n}`)}点（100点中）。調べた記録から決まった計算で付けた目安です。作りやすさは${["", "難しい", "ふつう", "やさしい"][x.ease] || "不明"}で、点には入れていません</p>` : ""}${x.ver ? `<p class="note">${esc(x.ver)}</p>` : ""}`) +
     block("心配な点", para(x.risk)) + block("使う流れ", list(x.flow)) + block("最初の機能", points(x.v1)) + block("後から足す機能", points(x.v2)) + block("画面の構成", points(x.scr)) + block("使うiPhoneの機能と許可", para(x.tech)) +
-    block("値段と無料の範囲", para(x.price) + (u?.oldp ? `<p class="note">前の値段は${esc(u.oldp)}</p>` : "") + `<p class="note">月3万円に要る本数は約${need(i.p)}本。手数料15%で計算した目安です</p>`) +
+    block("料金の形と値段", `<div class="card pad"><b>${form ? FORMS[form][0] : NOFORM}</b>${form ? `<p class="sub">${FORMS[form][1]}</p>` : ""}</div>` + para(x.price) + (u?.oldp ? `<p class="note">前の値段は${esc(u.oldp)}</p>` : "") + `<p class="note">${form === "subscription" ? `月3万円に要るのは、年額を払っている人が約${need(i.p) * 12}人` : `月3万円に要る本数は約${need(i.p)}本`}。手数料15%で計算した目安です</p>`) +
     (u ? block("売り方", pairs([["売り方と値段の形", esc(u.sell.model)], ["売る国と言葉", `<b>${esc(i.l.map(l => CC[l] || l).join("、"))}</b><br>${esc(u.sell.lands)}`], ["店での名前", `<b>${esc(u.sell.name)}</b><br>${esc(u.sell.sub)}`], ["1枚目の絵の言葉", esc(u.sell.first)], ["検索の言葉", esc(u.sell.words.join("、"))], ["売れる時期", (u.mon.length ? `<b>${u.mon.map(m => m + "月").join("、")}</b><br>` : "") + esc(u.sell.when)], ["人にすすめたくなる仕組み", esc(u.sell.share)], ["一緒に売る案", esc(u.sell.series)]])) + (u.fam.length ? `<div class="card wide-gap">${u.fam.map(n => ideaRow(n)).join("")}</div>` : "") : "") +
     block("違いと勝てそうな所", para(x.diff)) +
     block("競合", x.st === "fail" ? para("まだ探していません。作る前に確かめます。") : x.comp.length ? `<div class="card">${x.comp.map(comp).join("")}</div>` : para("調べた言葉では、同じ用途のアプリは見つかりませんでした。")) +
@@ -807,7 +834,7 @@ document.addEventListener("click", e => {
   if (b && !b.disabled) ACT[b.dataset.act]?.(b.dataset.id, b);
 });
 document.addEventListener("input", e => { if (e.target.id === "q") { filter.q = e.target.value; shown = 60; drawList(); } });
-document.addEventListener("change", e => { const k = {fT: "T", fl: "l", fp: "p", fc: "c", fo: "o", fa: "a", fs: "s"}[e.target.id]; if (k) { filter[k] = e.target.value; shown = 60; drawList(); } });
+document.addEventListener("change", e => { const k = {fT: "T", fl: "l", fp: "p", ff: "f", fc: "c", fo: "o", fa: "a", fs: "s"}[e.target.id]; if (k) { filter[k] = e.target.value; shown = 60; drawList(); } });
 document.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.id !== "conn") return;
