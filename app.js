@@ -62,7 +62,7 @@ const file = path => api(`/contents/out/${path}`, {raw: true});
 const NO_REPO = "置き場が見つかりません。置き場の名前と、鍵の対象に置き場が入っているかを確かめてください";
 
 // ───── データ ─────
-let S = {board: null, ideas: [], meta: null, weekly: null, pages: null, at: null, stale: false};
+let S = {board: null, ideas: [], meta: null, weekly: null, pages: null, biz: null, at: null, stale: false};
 let problem = "", loading = false;
 
 async function boot() {
@@ -78,7 +78,7 @@ async function boot() {
 async function load(quiet) {   // quiet が true の時は、変わった時だけ描き直す
   if (loading || !cfg().token) return;
   quiet = quiet === true;
-  const mark = () => S.board?.generatedAt + JSON.stringify(S.pages?.pages);
+  const mark = () => S.board?.generatedAt + JSON.stringify([S.pages?.pages, S.biz]);
   const before = S.stale || problem ? null : mark();
   loading = true; if (!quiet) { $("#reload").classList.add("spin"); showStatus(); }
   try {
@@ -90,12 +90,13 @@ async function load(quiet) {   // quiet が true の時は、変わった時だ�
       throw new ApiError("置き場に今の状態がまだありません。Macから一度送ってください", 404);
     }
     const same = S.ideas.length && S.meta && S.board?.ideasAt === board.ideasAt;
-    const [pages, weekly, ideas, meta] = await Promise.all([
+    const [biz, pages, weekly, ideas, meta] = await Promise.all([
+      file("business.json").then(r => r.json()).catch(e => { if (e.status === 404) return null; throw e; }),
       file("pages/index.json").then(r => r.json()).catch(e => { if (e.status === 404) return null; throw e; }),
       file("ideas/weekly.json").then(r => r.json()),
       same ? S.ideas : file("ideas/index.json").then(async r => (await r.json()).ideas),
       same ? S.meta : file("ideas/meta.json").then(r => r.json())]);
-    S = {board, weekly, ideas, meta, pages, at: new Date().toISOString(), stale: false};
+    S = {board, weekly, ideas, meta, pages, biz, at: new Date().toISOString(), stale: false};
     if (!same) dropOld(board.ideasAt);
     if (pages) dropPages();
     problem = "";
@@ -417,8 +418,64 @@ function expiry() {
 // Mac が反映しなかった判断のうち、まだ「送った判断」で見ていないもの
 const refused = () => (S.board?.receipts || []).filter(r => r.status !== "applied" && !(store.get("seenRefused") || []).includes(r.id));
 
+// ───── 事業 ─────
+// 売上、審査、レビューは Mac が日曜に読んだもの（business.json）。開発の数は今の状態から数える
+const yen = p => { const k = Object.keys(p).sort((a, b) => (b === "JPY") - (a === "JPY") || a.localeCompare(b)); return k.map(c => { try { return new Intl.NumberFormat("ja-JP", {style: "currency", currency: c}).format(p[c]); } catch { return `${p[c]} ${c}`; } }); };
+const addDays = (day, n) => { const [y, m, d] = day.split("-").map(Number), x = new Date(Date.UTC(y, m - 1, d + n)); return x.toISOString().slice(0, 10); };
+const md = day => `${+day.slice(5, 7)}/${+day.slice(8, 10)}`;
+const weekName = day => `${md(addDays(day, -6))}〜${md(day)}`;   // 記録の日付は、週の終わりの日曜
+function sumSales(rows) {
+  const r = {downloads: 0, purchases: 0, refunds: 0, proceeds: {}};
+  for (const x of rows) {
+    for (const k of ["downloads", "purchases", "refunds"]) r[k] += x[k];
+    for (const [c, n] of Object.entries(x.proceeds)) r.proceeds[c] = Math.round(((r.proceeds[c] || 0) + n) * 100) / 100;
+  }
+  return r;
+}
+const moneyLines = p => yen(p).map(x => `<b>${esc(x)}</b>`).join("") || "<b>0</b>";
+function bizSales(z, live) {
+  const rows = Object.values(z?.apps || {}).flatMap(a => a.sales), lost = (z?.failed || []).some(x => x.includes("売上とダウンロード"));
+  if (!rows.length) {
+    const why = !live && !Object.keys(z?.apps || {}).length ? "まだ公開したアプリがないため、売上はありません" : z && !z.vendor ? "売上を読む番号がまだMacに入っていないため、読めません" : lost ? "売上を読めませんでした。0円という意味ではありません" : "売上はまだ読んでいません。日曜にまとめて読みます";
+    return `<h2>売上</h2><div class="card pad"><b>まだ数字がありません</b><p class="sub">${why}</p></div>`;
+  }
+  const weeks = [...new Set(rows.map(r => r.week))].sort().reverse(), top = weeks[0], of = w => sumSales(rows.filter(r => r.week === w));
+  const now = of(top), before = weeks.includes(addDays(top, -7)) ? of(addDays(top, -7)) : null, all = sumSales(rows);
+  const line = [...Array(8)].map((_, k) => addDays(top, -7 * k)).filter(w => w >= weeks[weeks.length - 1]).map(w => [w, weeks.includes(w) ? of(w) : null]);
+  const max = Math.max(1, ...line.map(([, x]) => x?.downloads || 0)), prev = k => before ? `<br>前の週 ${before[k]}` : "";
+  return (lost ? `<p class="banner">最新の週の売上は読めませんでした。下は前に読めた週の数字です</p>` : "") +
+    `<h2>売上（${weekName(top)}）</h2><div class="card pad money">${moneyLines(now.proceeds)}<p class="sub">手数料を引いた、受け取る額${before ? `。前の週は ${esc(yen(before.proceeds).join("、") || "0")}` : ""}</p></div>
+    <div class="k3 flat"><div><b>${now.downloads}</b><small>ダウンロード${prev("downloads")}</small></div><div><b>${now.purchases}</b><small>アプリ内の購入${prev("purchases")}</small></div><div><b>${now.refunds}</b><small>返金${prev("refunds")}</small></div></div>
+    <h2>週ごとのダウンロード</h2><div class="card bars">${line.map(([w, x]) => `<div class="item"><div class="top"><b>${weekName(w)}</b><small>${x ? `${x.downloads}件、購入${x.purchases}件` : "読めなかった週"}</small></div>${x ? `<meter min="0" max="${max}" value="${x.downloads}" aria-label="${weekName(w)}のダウンロード">${x.downloads}</meter>` : ""}</div>`).join("")}</div>
+    <h2>記録のある${weeks.length}週の合計</h2><div class="card pad money">${moneyLines(all.proceeds)}<p class="sub">ダウンロード${all.downloads}件、アプリ内の購入${all.purchases}件、返金${all.refunds}件</p></div>` +
+    (S.board.apps.some(a => a.price?.type === "paid") ? `<p class="note">「先に払う」アプリは、ダウンロードがそのまま購入です</p>` : "");
+}
+
 // ───── 画面 ─────
 const V = {
+  biz() {
+    const b = S.board, z = S.biz, info = a => z?.apps?.[a.slug], v = verdicts(), g = approved();
+    const live = b.apps.filter(a => info(a)?.live), rest = b.apps.filter(a => !info(a)?.live), n = (...s) => rest.filter(a => s.includes(a.status)).length;
+    const okd = b.apps.filter(a => ["approved-for-submit", "submitted"].includes(a.status)).length, good = b.apps.filter(a => a.rating >= 4).length;
+    const goal = (t, x, need) => `<div class="row"><span class="g"><b>${t}</b></span><span class="tag ${x >= need ? "" : "w"}">${x} / ${need}本</span></div>`;
+    const before = z?.joined || live.length || n("submitted") ? "" : `<h2>売り始めるまで</h2><div class="card"><div class="row"><span class="g"><b>Apple Developer Program</b><small>登録すると、審査に出して売れるようになります${z?.decideOn ? `。${esc(z.decideOn)}に登録するか決めます` : ""}</small></span><span class="tag w">未登録</span></div>${goal("審査前の確認でOKにしたアプリ", okd, 2)}${goal("iPhoneで4点以上をつけたアプリ", good, 1)}</div><p class="note">登録するかを決める5つの条件のうち、数えられる2つです。残りは週のレポートにあります。</p>`;
+    const idea = {none: 0, ng: 0}; for (const id of allIds()) if (!isStarted(id) && v[id] !== "ok") idea[v[id] || "none"]++;
+    const appRow = a => {
+      const x = info(a), s = x?.sales[0], c = x?.crashes, [t, k] = stateOf(a), word = x?.live && x.state !== "公開中" ? `公開中（次の版: ${x.state || "不明"}）` : x?.state || t;
+      const more = x ? [s ? `${weekName(s.week)}: ダウンロード${s.downloads}、購入${s.purchases}` : "", `クラッシュ ${c?.length ? `${c[0].total}件` : "数字なし"}`].filter(Boolean).join("。") : "";
+      return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc([a.price?.JPY && `${a.price.type === "subscription" ? "年額 " : ""}¥${a.price.JPY.toLocaleString("ja-JP")}`, payForm(a.price)].filter(Boolean).join("、") || "値段はまだ")}</small>${more ? `<small>${esc(more)}</small>` : ""}</span><span class="tag ${/却下|受け付け/.test(word) ? "w" : x?.state ? "" : k}">${esc(word)}</span></a>`;
+    };
+    const stars = [5, 4, 3, 2, 1].map(k => [k, Object.values(z?.apps || {}).reduce((s, a) => s + (a.stars[k] || 0), 0)]), votes = stars.reduce((s, [, x]) => s + x, 0);
+    const reviews = !Object.keys(z?.apps || {}).length ? "" : `<h2>レビュー <b>${votes}</b></h2>` + (votes ? `<div class="card bars">${stars.map(([k, x]) => `<div class="item"><div class="top"><b>星${k}</b><small>${x}件</small></div><meter min="0" max="${votes}" value="${x}" aria-label="星${k}">${x}</meter></div>`).join("")}</div>
+      <h2>新しく見つけたレビュー</h2><div class="card">${z.reviews.map(r => `<div class="item"><div class="top"><b>${esc(r.title)}</b><small>星${+r.rating}</small></div><p class="quote">${esc(r.body)}</p><p class="sub">${esc([appOf(r.app)?.name || r.app, CC[{gb: "UK"}[r.country] || r.country.toUpperCase()] || r.country, `${when(r.at)}に見つけた`].join("、"))}</p></div>`).join("")}</div>` : `<p class="note">見つかったレビューはまだありません</p>`) + `<p class="note">文のあるレビューだけです。星1は平日も、ほかは日曜に、日本、アメリカ、イギリス、ドイツ、フランスの分を読みます。</p>`;
+    return bizSales(z, live.length) + before +
+      `<h2>アプリ <b>${b.apps.length}</b></h2><div class="k3 k4"><div><b>${live.length}</b><small>公開中</small></div><div><b>${n("submitted", "approved-for-submit")}</b><small>審査と準備</small></div><div><b>${n("review-ready")}</b><small>確認待ち</small></div><div><b>${n("building")}</b><small>開発中</small></div></div>` +
+      (b.apps.length ? `<div class="card wide-gap">${[...live, ...rest].map(appRow).join("")}</div>` : "") + reviews +
+      `<h2>案</h2><div class="k3 flat"><div><b>${idea.none}</b><small>未確認</small></div><div><b>${g.ready.length + g.next.length}</b><small>これから作る</small></div><div><b>${idea.ng}</b><small>NG</small></div></div>` +
+      (z?.failed?.length ? `<h2>読めなかったもの</h2>${list(z.failed)}` : "") +
+      (pageOf("report") ? `<h2>読む</h2><div class="card">${pageRow("report", pageOf("report").title, `${pageOf("report").date.slice(5).replace("-", "/")}の内容`)}</div>` : "") +
+      `<p class="note">${z?.checkedAt ? `売上と審査は ${when(z.checkedAt)} に読んだものです。` : ""}売上、審査の状態、クラッシュは日曜に1回、アプリの段階と案は作業のたびに新しくなります。</p>`;
+  },
   today() {
     const b = S.board, rows = todo(), q = queue();
     const row = r => {
@@ -541,7 +598,7 @@ const V = {
       <h2>この端末</h2><div class="card"><button type="button" class="row" data-act="wipe"><span class="g"><b>鍵と控えを消す</b><small>なくした時や機種変更の時</small></span></button></div>` : ""}`;
   },
 };
-const TITLE = {today: "今日", ideas: "案", browse: "まとめ", read: "読み物", queue: "作る順番", page: "ページ", apps: "アプリ", ask: "送った判断", set: "設定"};
+const TITLE = {today: "今日", ideas: "案", browse: "まとめ", read: "読み物", queue: "作る順番", page: "ページ", apps: "アプリ", biz: "事業", ask: "送った判断", set: "設定"};
 const pageTab = id => id.startsWith("review-") ? "apps" : id === "weekly" ? "ideas" : "today";
 const TAB = {page: "", idea: "ideas", browse: "ideas", read: "ideas", queue: "ideas", app: "apps", ask: "set", set: ""};
 
