@@ -136,7 +136,7 @@ const detail = async n => (await part("d/" + String(Math.floor((n - 1) / 20) + 1
 function dropOld(at) {
   kv("readwrite", s => { const r = s.getAllKeys(); r.onsuccess = () => r.result.filter(k => /^(d\/\d+|icons|old)@/.test(k) && !k.endsWith("@" + at)).forEach(k => s.delete(k)); return r; }).catch(() => {});
 }
-// 確認ページ、今週の案、週のレポート。開いた時に読み、版が変わるまで端末の控えを使う
+// 確認ページと今週の案。開いた時に読み、版が変わるまで端末の控えを使う
 const pageOf = id => S.pages?.pages?.[id];
 function pageData(id) {
   const key = `page:${id}@${pageOf(id).v}`;
@@ -277,8 +277,8 @@ function pushState() {
   if (!canPush()) return ["使えません", "Safariの共有ボタンから「ホーム画面に追加」し、そのアイコンから開くと使えます", ""];
   if (Notification.permission === "denied") return ["止められています", "iPhoneの設定 > 通知 > アプリ工場 で「通知を許可」をオンにしてください", ""];
   if (!S.board?.push) return ["Macの準備待ち", "Macで通知の設置が済むと、ここで始められます", ""];
-  if (!push.on) return [store.get("push") ? "切れています" : "オフ", "承認待ち、今週の案、週のレポートが出た時に知らせます", "on"];
-  if (S.board.push.subs.includes(push.id)) return ["届きます", "承認待ち、今週の案、週のレポートが出た時に知らせます", "off"];
+  if (!push.on) return [store.get("push") ? "切れています" : "オフ", "承認待ちと急ぎの知らせ、今週の案が出た時に知らせます", "on"];
+  if (S.board.push.subs.includes(push.id)) return ["届きます", "承認待ちと急ぎの知らせ、今週の案が出た時に知らせます", "off"];
   if (waiting("push.subscribe")) return ["Macの受け取り待ち", "Macが次に読んだ時に、最初の通知が届きます", ""];
   return ["切れています", "もう一度オンにしてください", "on"];
 }
@@ -467,7 +467,7 @@ const V = {
     const live = b.apps.filter(a => info(a)?.live), rest = b.apps.filter(a => !info(a)?.live), n = (...s) => rest.filter(a => s.includes(a.status)).length;
     const auto = b.apps.some(a => a.auto), okd = b.apps.filter(a => ["approved-for-submit", "submitted"].includes(a.status) || a.auto?.ready).length, good = b.apps.filter(a => a.rating >= 4).length;
     const goal = (t, x, need) => `<div class="row"><span class="g"><b>${t}</b></span><span class="tag ${x >= need ? "" : "w"}">${x} / ${need}本</span></div>`;
-    const before = z?.joined || live.length || n("submitted") ? "" : `<h2>売り始めるまで</h2><div class="card"><div class="row"><span class="g"><b>Apple Developer Program</b><small>登録すると、審査に出して売れるようになります${z?.decideOn ? `。${esc(z.decideOn)}に登録するか決めます` : ""}</small></span><span class="tag w">未登録</span></div>${auto ? goal("自動の点検を全部通ったアプリ", okd, 2) : goal("審査前の確認でOKにしたアプリ", okd, 2) + goal("iPhoneで4点以上をつけたアプリ", good, 1)}</div><p class="note">登録するかを決める条件のうち、数えられるものです。残りは週のレポートにあります。</p>`;
+    const before = z?.joined || live.length || n("submitted") ? "" : `<h2>売り始めるまで</h2><div class="card"><div class="row"><span class="g"><b>Apple Developer Program</b><small>登録すると、審査に出して売れるようになります${z?.decideOn ? `。${esc(z.decideOn)}に登録するか決めます` : ""}</small></span><span class="tag w">未登録</span></div>${auto ? goal("自動の点検を全部通ったアプリ", okd, 2) : goal("審査前の確認でOKにしたアプリ", okd, 2) + goal("iPhoneで4点以上をつけたアプリ", good, 1)}</div><p class="note">登録するかを決める条件のうち、数えられるものです。</p>`;
     const idea = {none: 0, ng: 0}; for (const id of allIds()) if (!isStarted(id) && v[id] !== "ok") idea[v[id] || "none"]++;
     const appRow = a => {
       const x = info(a), s = x?.sales[0], c = x?.crashes, [t, k] = stateOf(a), word = x?.live && x.state !== "公開中" ? `公開中（次の版: ${x.state || "不明"}）` : x?.state || t;
@@ -482,7 +482,6 @@ const V = {
       (b.apps.length ? `<div class="card wide-gap">${[...live, ...rest].map(appRow).join("")}</div>` : "") + reviews +
       `<h2>案</h2><div class="k3 flat"><div><b>${idea.none}</b><small>未確認</small></div><div><b>${g.ready.length + g.next.length}</b><small>これから作る</small></div><div><b>${idea.ng}</b><small>NG</small></div></div>` +
       (z?.failed?.length ? `<h2>読めなかったもの</h2>${list(z.failed)}` : "") +
-      (pageOf("report") ? `<h2>読む</h2><div class="card">${pageRow("report", pageOf("report").title, `${pageOf("report").date.slice(5).replace("-", "/")}の内容`)}</div>` : "") +
       `<p class="note">${z?.checkedAt ? `売上と審査は ${when(z.checkedAt)} に読んだものです。` : ""}売上、審査の状態、クラッシュは日曜に1回、アプリの段階と案は作業のたびに新しくなります。</p>`;
   },
   today() {
@@ -503,7 +502,7 @@ const V = {
       (wait.length ? `<h2>後でお願いするもの <b>${wait.length}</b></h2><div class="card">${wait.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(laterOf(a))}</small></span>${icon("next")}</a>`).join("")}</div>` : "") +
       `<h2>開発中 <b>${dev.length}</b></h2>` + (dev.length ? `<div class="card">${dev.map(a => `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b>${segs(a)}</span><span class="tag s">${esc(stateOf(a)[0])}</span></a>`).join("")}</div>` : `<p class="note">開発中のアプリはありません</p>`) +
       (q.length ? `<h2>次に作る順番 <b>${q.length}</b></h2><div class="card"><a class="row" href="#/queue"><span class="g"><b>${esc(label(q[0]))} ${esc(nameOf(q[0]))}</b><small>${q.length > 1 ? `ほか${q.length - 1}件。` : ""}順番を見る、変える</small></span>${icon("next")}</a></div>` : "") +
-      (pageOf("weekly") || pageOf("report") ? `<h2>読む</h2><div class="card">${["weekly", "report"].filter(pageOf).map(id => pageRow(id, pageOf(id).title, `${pageOf(id).date.slice(5).replace("-", "/")}の内容`)).join("")}</div>` : "");
+      (pageOf("weekly") ? `<h2>読む</h2><div class="card">${pageRow("weekly", pageOf("weekly").title, `${pageOf("weekly").date.slice(5).replace("-", "/")}の内容`)}</div>` : "");
   },
   page(id) {
     const p = pageOf(id); if (!p) return empty("このページは見つかりません");
@@ -609,7 +608,7 @@ const V = {
   },
 };
 const TITLE = {today: "今日", ideas: "案", browse: "まとめ", read: "読み物", queue: "作る順番", page: "ページ", apps: "アプリ", biz: "事業", ask: "送った判断", set: "設定"};
-const pageTab = id => id.startsWith("review-") ? "apps" : id === "weekly" ? "ideas" : "today";
+const pageTab = id => id.startsWith("review-") ? "apps" : "ideas";
 const TAB = {page: "", idea: "ideas", browse: "ideas", read: "ideas", queue: "ideas", app: "apps", ask: "set", set: ""};
 
 // ───── 案の一覧 ─────
@@ -805,7 +804,7 @@ function render(keep) {
   if (current && current !== key) { scrolls[current] = view.scrollTop; if (!keep) order = v === "queue" ? order : null; }
   const top = current === key ? view.scrollTop : TITLE[v] ? scrolls[key] || 0 : 0;
   const moved = current !== key; current = key;
-  $("#title").textContent = v === "idea" ? label(id) : v === "app" ? appOf(id)?.name || "アプリ" : v === "page" ? (id.startsWith("review-") ? "審査前のまとめ" : id === "weekly" ? "今週の案" : "週のレポート") : TITLE[v];
+  $("#title").textContent = v === "idea" ? label(id) : v === "app" ? appOf(id)?.name || "アプリ" : v === "page" ? (id.startsWith("review-") ? "審査前のまとめ" : "今週の案") : TITLE[v];
   $("#back").hidden = !(v in TAB) || !cfg().token;
   $("#gear").hidden = v === "set"; $("#reload").hidden = !cfg().token;
   const tab = v === "page" ? pageTab(id) : TAB[v] ?? v;
