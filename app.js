@@ -571,7 +571,8 @@ const V = {
     const t = a.tests, pr = a.price?.JPY, rate = waiting("app.rating", slug)?.d.value ?? a.rating, review = a.status !== "building", fixes = [...a.fixes.map(f => f.note), ...sent().filter(x => x.d.type === "app.fix" && x.d.target === slug).map(x => x.d.note + "（送信中）")];
     const why = a.auto ? "" : laterOf(a), info = parseAsk(askOf(slug)).text;
     const held = a.auto && heldOf(a);
-    const guide = a.auto && READY.includes(a.status) ? `<h2>リリース</h2><div class="card pad"><b>${held ? "審査には出しません" : "確認なしで、自動で審査に出ます"}</b><p class="sub">${held ? "「出す」を押すまで止めておきます" : `テストと点検を全部通ると審査に出て、審査に通ると公開されます。${a.auto.joined ? "" : "Apple Developer Program の登録が済むまでは出しません。"}止めたい時は、下の「出さない」を押してください`}</p>${!held && a.release?.note ? `<p class="txt pre">${esc(a.release.note)}</p>` : ""}</div>${a.auto.unchecked.length ? `<h2>本物の端末で確かめていないこと</h2>${list(a.auto.unchecked)}` : ""}` : !reviewable(a) ? "" : why ? `<h2>やること</h2><div class="card pad"><b>今はありません</b><p class="sub">${esc(why)}</p></div>` :
+    // 本人の確認は求めない（12/27）。点数と「特に見てほしい点」は、前の仕組みの記録だけに残す
+    const guide = a.auto && READY.includes(a.status) ? `<h2>リリース</h2><div class="card pad"><b>${held ? "審査には出しません" : "確認なしで、自動で審査に出ます"}</b><p class="sub">${held ? "「出す」を押すまで止めておきます" : `テストと点検を全部通ると審査に出て、審査に通ると公開されます。${a.auto.joined ? "" : "Apple Developer Program の登録が済むまでは出しません。"}止めたい時は、下の「出さない」を押してください`}</p>${!held && a.release?.note ? `<p class="txt pre">${esc(a.release.note)}</p>` : ""}</div>${a.auto.unchecked.length ? `<h2>本物の端末で確かめていないこと</h2><p class="note">確かめてもらう必要はありません。記録として残しています</p>${list(a.auto.unchecked)}` : ""}` : !reviewable(a) ? "" : why ? `<h2>やること</h2><div class="card pad"><b>今はありません</b><p class="sub">${esc(why)}</p></div>` :
       `<h2>やること</h2><ol class="list"><li>iPhoneで「${esc(a.name)}」を開いて触る</li>${points.length ? "<li>下の「特に見てほしい点」を確かめる</li>" : ""}<li>いちばん下で1〜5点をつける</li><li>「出してよい」か「直してほしい」を押す</li></ol><p class="note">${autoRelease(a) ? "「出してよい」を押すと、価格の設定から審査への提出まで自動で進みます" : "「出してよい」を押しても、審査にはまだ出ません"}</p>`;
     const sending = a.release?.note && !(a.auto && READY.includes(a.status)) && ["approved-for-submit", "submitted"].includes(a.status) ? `<h2>審査への提出</h2><div class="card pad"><p class="txt pre">${esc(a.release.note)}</p></div>` : "";
     return `<p class="tag ${why ? "s" : stateOf(a)[1]}">${why ? "作り直しの前" : esc(stateOf(a)[0])}</p>${para(a.about)}${segs(a)}${guide}${sending}` +
@@ -582,7 +583,7 @@ const V = {
       (info.length ? `<h2>知っておいてほしいこと</h2>${info.map(para).join("")}` : "") +
       (page ? `<h2>くわしく見る</h2><div class="card">${pageRow(`review-${slug}`, "審査前のまとめ", "検索での見え方、関門の結果、点数、ストアの文")}</div>` : "") +
       (fixes.length ? `<h2>直す点</h2>${list(fixes)}` : "") +
-      (review ? `<h2>iPhoneで触った点数</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-act="rate" data-id="${n}" aria-pressed="${rate === n}" aria-label="${n}点">${n}</button>`).join("")}</div>` : "");
+      (review && !a.auto ? `<h2>iPhoneで触った点数</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-act="rate" data-id="${n}" aria-pressed="${rate === n}" aria-label="${n}点">${n}</button>`).join("")}</div>` : "");
   },
   ask() {
     const TYPE = {"push.subscribe": () => "通知を受け取る", "push.unsubscribe": () => "通知を止める", "idea.verdict": r => r.value === "cancel" ? `${nameOf(r.target)}の判断を取り消した` : `${nameOf(r.target)}を${VERDICT[r.value] || r.value}にした`, "queue.order": () => "作る順番を変えた", "app.rating": r => `${appOf(r.target)?.name || r.target}に${r.value}点をつけた`, "app.release": r => `${appOf(r.target)?.name || r.target}を${r.value === "hold" ? "出さない" : "出してよい"}にした`, "app.fix": r => `${appOf(r.target)?.name || r.target}を直してほしい`, "ask.answer": r => `承認待ちに「${{ok: "OK", none: "見送る", done: "終わった"}[r.value] || r.value}」と答えた`};
@@ -780,8 +781,8 @@ async function drawPage(id, top) {
     return review ? `<details class="fold" data-part="${i}"${opened.get(`${id}/${i}`) ?? !i ? " open" : ""}><summary>${esc(x.t)}</summary>${partBody(x.body)}</details>` : `<section><h2 class="part">${esc(x.t)}</h2>${partBody(x.body)}</section>`;
   };
   box.innerHTML = `<h2 class="lead">${esc(p.title)}</h2>${p.lead ? `<p class="txt sub">${rich(p.lead)}</p>` : ""}` +
-    (p.ask.length ? `<h2>特に見てほしい点</h2><ol class="list">${p.ask.map(x => `<li>${rich(x)}</li>`).join("")}</ol>` : "") + `<div class="parts">${p.parts.map(one).join("")}</div>` +
-    (review && appOf(id.slice(7)) ? `<div class="card wide-gap"><a class="row" href="#/app/${esc(id.slice(7))}"><span class="g"><b>点数をつける、返事を送る</b><small>アプリの画面のボタンから送れます</small></span>${icon("next")}</a></div>` : "");
+    (p.ask.length ? `<h2>気になる点</h2><ol class="list">${p.ask.map(x => `<li>${rich(x)}</li>`).join("")}</ol>` : "") + `<div class="parts">${p.parts.map(one).join("")}</div>` +
+    (review && appOf(id.slice(7)) ? `<div class="card wide-gap"><a class="row" href="#/app/${esc(id.slice(7))}"><span class="g"><b>このアプリの状態を見る</b><small>確認は要りません。止める、直す点を送ることもできます</small></span>${icon("next")}</a></div>` : "");
   $("#view").scrollTop = top; drawPics(box);
 }
 async function drawWeekly(id) {   // 今週の案の画面イメージと点数の内訳
