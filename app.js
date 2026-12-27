@@ -545,7 +545,7 @@ const V = {
   queue() {
     const q = order || queue(), pend = waiting("queue.order");
     if (!q.length) return empty("これから作る案はまだありません");
-    return `<p class="note">上から順に作ります。始まるのは、今の開発が終わった後の月曜からです。</p><h2>作る順番</h2><div class="card">${q.map((id, i) => `<div class="row"><span class="num">${i + 1}</span><a class="g" href="#/idea/${esc(id)}"><b>${esc(nameOf(id))}</b><small>${esc(label(id))}</small></a>
+    return `<p class="note">上から順に作ります。今の開発が終わり次第、始めます（週2本まで）。</p><h2>作る順番</h2><div class="card">${q.map((id, i) => `<div class="row"><span class="num">${i + 1}</span><a class="g" href="#/idea/${esc(id)}"><b>${esc(nameOf(id))}</b><small>${esc(label(id))}</small></a>
       <span class="move"><button type="button" data-act="move" data-id="${i}" data-to="-1" aria-label="${esc(nameOf(id))}を上へ"${i ? "" : " disabled"}>${icon("up")}</button><button type="button" data-act="move" data-id="${i}" data-to="1" aria-label="${esc(nameOf(id))}を下へ"${i < q.length - 1 ? "" : " disabled"}>${icon("down")}</button></span></div>`).join("")}</div>
       ${order ? `<button type="button" class="btn ok wide" data-act="saveOrder">この順番を送る</button><button type="button" class="btn text wide" data-act="resetOrder">元に戻す</button>` : pend ? `<p class="note">並べ替えを送りました。Macの返事を待っています</p>` : ""}`;
   },
@@ -855,7 +855,7 @@ const ACT = {
   pick(k, el) { filter = {...NOFILTER, [k]: el.dataset.val}; shown = 60; delete scrolls["ideas/"]; location.hash = "#/ideas"; },
   ok() {
     const {id} = route(), q = queue(), at = q.length + 1;
-    openSheet(`${esc(label(id))}をOKにする`, `<p>作る順番の<b>${at}番目</b>に入ります。始まるのは、今の開発が終わった後の月曜からです。</p><h2>作る順番</h2><ol class="order">${q.slice(-3).map(x => `<li><b>${esc(num(x))}</b>${esc(nameOf(x))}</li>`).join("")}<li><b>${esc(num(id))}</b>${esc(nameOf(id))}<em>新しく入る</em></li></ol>${noteBox("一言（なくてもよい）")}`, "OKを送る",
+    openSheet(`${esc(label(id))}をOKにする`, `<p>作る順番の<b>${at}番目</b>に入ります。今の開発が終わり次第、始めます（週2本まで）。</p><h2>作る順番</h2><ol class="order">${q.slice(-3).map(x => `<li><b>${esc(num(x))}</b>${esc(nameOf(x))}</li>`).join("")}<li><b>${esc(num(id))}</b>${esc(nameOf(id))}<em>新しく入る</em></li></ol>${noteBox("一言（なくてもよい）")}`, "OKを送る",
       () => send("idea.verdict", id, "ok", noteVal(), `${nameOf(id)}をOKにした`));
   },
   ng() { const {id} = route(); openSheet(`${esc(label(id))}をNGにする`, noteBox("理由（なくてもよい）"), "NGを送る", () => send("idea.verdict", id, "ng", noteVal(), `${nameOf(id)}をNGにした`)); },
