@@ -482,7 +482,7 @@ const V = {
       (b.apps.length ? `<div class="card wide-gap">${[...live, ...rest].map(appRow).join("")}</div>` : "") + reviews +
       `<h2>案</h2><div class="k3 flat"><div><b>${idea.none}</b><small>未確認</small></div><div><b>${g.ready.length + g.next.length}</b><small>これから作る</small></div><div><b>${idea.ng}</b><small>NG</small></div></div>` +
       (z?.failed?.length ? `<h2>読めなかったもの</h2>${list(z.failed)}` : "") +
-      `<p class="note">${z?.checkedAt ? `売上と審査は ${when(z.checkedAt)} に読んだものです。` : ""}売上、審査の状態、クラッシュは日曜に1回、アプリの段階と案は作業のたびに新しくなります。</p>`;
+      `<p class="note">${z?.checkedAt ? `売上とクラッシュは ${when(z.checkedAt)} に読んだものです。` : ""}審査の状態は毎日、売上とクラッシュは日曜に1回、アプリの段階と案は作業のたびに新しくなります。</p>`;
   },
   today() {
     const b = S.board, rows = todo(), q = queue();
