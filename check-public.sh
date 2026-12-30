@@ -17,9 +17,10 @@ desk = Path(desk) if desk else next((d for d in (root / "desk", root / "apps/app
 if not desk: stop("置き場の写しが見つかりません。DESK_DIR で教えてください")
 
 words = {}   # 言葉 → 種類
+OK_WORDS = {"審査に出しました"}   # Mac の決まり文句。画面の言葉と同じなので調べない
 def add(w, kind, n=3):
     w = (w or "").strip() if isinstance(w, str) else ""
-    if len(w) >= n: words.setdefault(w.lower(), kind)
+    if len(w) >= n and w not in OK_WORDS: words.setdefault(w.lower(), kind)
 
 index = read(desk / "out/ideas/index.json")["ideas"]
 if len(index) < 1000: stop(f"案が{len(index)}件しかありません")
