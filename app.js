@@ -413,8 +413,9 @@ function macLine() {
   const m = S.board.mac, last = new Date(m.lastRunAt), n = new Date();
   if (m.stopped) return `<p class="mac bad"><i></i>開発は止まっています。最後の作業 ${when(m.lastRunAt)}</p>`;
   if (!m.readTimes.length) return `<p class="mac"><i></i>Macの最後の作業 ${when(m.lastRunAt)}。判断を読む予定は、まだ登録されていません</p>`;
-  const slots = [-1, 0, 1].flatMap(k => m.readTimes.map(t => { const [h, mi] = t.split(":"); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + k, +h, +mi); }));
-  const missed = slots.filter(t => +t + 30 * 6e4 < n && t > last).length, next = slots.find(t => t > n);
+  const slots = [-2, -1, 0, 1, 2].flatMap(k => m.readTimes.map(t => { const [h, mi] = t.split(":"); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + k, +h, +mi); }))
+    .filter(t => !m.readDays || m.readDays.includes(t.getDay()));   // 読まない曜日（日曜）は数えない
+  const missed = slots.filter(t => +t + 60 * 6e4 < n && t > last).length, next = slots.find(t => t > n);
   return missed ? `<p class="mac bad"><i></i>Macが止まっているようです。最後の作業 ${when(m.lastRunAt)}</p>`
     : `<p class="mac"><i></i>Macの最後の作業 ${when(m.lastRunAt)}。次に読むのは ${when(next)}</p>`;
 }
@@ -482,7 +483,7 @@ const V = {
       (b.apps.length ? `<div class="card wide-gap">${[...live, ...rest].map(appRow).join("")}</div>` : "") + reviews +
       `<h2>案</h2><div class="k3 flat"><div><b>${idea.none}</b><small>未確認</small></div><div><b>${g.ready.length + g.next.length}</b><small>これから作る</small></div><div><b>${idea.ng}</b><small>NG</small></div></div>` +
       (z?.failed?.length ? `<h2>読めなかったもの</h2>${list(z.failed)}` : "") +
-      `<p class="note">${z?.checkedAt ? `売上とクラッシュは ${when(z.checkedAt)} に読んだものです。` : ""}審査の状態は毎日、売上とクラッシュは日曜に1回、アプリの段階と案は作業のたびに新しくなります。</p>`;
+      `<p class="note">${z?.checkedAt ? `売上とクラッシュは ${when(z.checkedAt)} に読んだものです。` : ""}審査の状態、売上、クラッシュは日曜に1回、アプリの段階と案は作業のたびに新しくなります。</p>`;
   },
   today() {
     const b = S.board, rows = todo(), q = queue();
