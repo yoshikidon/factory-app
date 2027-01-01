@@ -238,6 +238,7 @@ const appOf = slug => S.board?.apps.find(a => a.slug === slug);
 const num = id => id.startsWith("P") ? id.slice(1) : id;
 const label = id => id.startsWith("P") ? `${num(id)}番` : id;
 function ideaOf(id) {
+  if (!id) return;   // 却下の作り直しなど、元の案がないアプリがある
   if (id.startsWith("P")) return S.ideas.find(i => i.n === +num(id));
   const w = S.weekly?.ideas.find(i => i.id === id);
   return w && {t: w.title, w};
@@ -661,7 +662,7 @@ function drawList() {
   if (filter.v === "ok" || filter.v === "done") {
     const words = filter.q.normalize("NFKC").trim().toLowerCase().replace(/^(\d+)番$/, "$1").split(/\s+/).filter(Boolean), g = approved();
     const has = (...t) => words.every(x => t.join(" ").toLowerCase().includes(x)), hasIdea = id => has(nameOf(id), ideaOf(id)?.d || "", num(id));
-    const app = a => { const [t, c] = stateOf(a); return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(a.about || "")}</small><small>${formTag(FORMS[a.price?.type] ? a.price.type : "")}<span class="tag ${c}">${esc(t)}</span></small></span>${points100(total(a.idea), pOf(a.idea))}</a>`; };
+    const app = a => { const [t, c] = stateOf(a); return `<a class="row" href="#/app/${esc(a.slug)}"><span class="g"><b>${esc(a.name)}</b><small>${esc(a.about || "")}</small><small>${formTag(FORMS[a.price?.type] ? a.price.type : "")}<span class="tag ${c}">${esc(t)}</span></small></span>${points100(total(a.idea), a.idea ? pOf(a.idea) : short(a.price) || "値段はまだ")}</a>`; };
     const idea = id => `<a class="row" href="#/idea/${esc(id)}"><span class="num">${esc(num(id))}</span><span class="g"><b>${esc(nameOf(id))}</b><small>${esc(ideaOf(id)?.d || "")}</small><small>${formTag(formOf(id))}</small></span>${points100(total(id), pOf(id))}</a>`;
     const part = (t, rows, more = "") => rows.length ? `<h2>${t} <b>${rows.length}</b></h2><div class="card">${rows.join("")}${more}</div>` : "";
     const hitApp = a => has(a.name, a.about || "", num(a.idea || ""));
